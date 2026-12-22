@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "TravelPlan 行程 · Google 地图",
+  "version": "0.1.0",
+  "description": "在 Google 地图上规划自驾行程：右侧行程栏，路线和站点画在 Google 地图上。",
+  "action": {
+    "default_title": "打开 TravelPlan 行程栏",
+    "default_icon": {
+      "16": "ext/icons/16.png",
+      "32": "ext/icons/32.png"
+    }
+  },
+  "icons": {
+    "16": "ext/icons/16.png",
+    "32": "ext/icons/32.png",
+    "48": "ext/icons/48.png",
+    "128": "ext/icons/128.png"
+  },
+  "background": {
+    "service_worker": "ext/sw.js"
+  },
+  "permissions": [
+    "sidePanel",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.google.com/maps*",
+    "https://s3.amazonaws.com/elevation-tiles-prod/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.google.com/maps*"
+      ],
+      "js": [
+        "ext/content.js"
+      ],
+      "css": [
+        "ext/content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.google.com/maps/embed*"
+      ],
+      "js": [
+        "ext/embed.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_start"
+    }
+  ]
+}

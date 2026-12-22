@@ -1,0 +1,67 @@
+/* 行程栏始终用浅色：地图一直是亮的，左右明暗不一样眼睛来回切换很累 */
+:root { color-scheme: light; }
+
+/* Chrome 侧边栏版：没有自己的地图，上面一条工具区，下面是行程栏 */
+body.ext { --side: 100%; }
+body.ext #app { display: flex; flex-direction: column; height: 100vh; }
+body.ext #mapWrap { order: -1; position: relative; height: auto; min-height: 0; flex: none; z-index: 30; background: var(--bg); border-bottom: 1px solid var(--line); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; top: auto; }
+body.ext #map { display: none; }
+body.ext #mapUi { position: static; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+body.ext #sbox { flex: 1 1 100%; max-width: none; }
+body.ext #results { z-index: 50; }
+body.ext #nearToggle { display: inline-flex !important; height: 32px; box-shadow: none; border: 1px solid var(--line); }
+body.ext #near { display: none; border: 1px solid var(--line); }
+body.ext #near.open { display: flex; }
+body.ext #insBar { max-width: none; }
+body.ext #layers { position: static; flex-direction: row; align-items: center; gap: 8px; }
+body.ext #layers label { box-shadow: none; border: 1px solid var(--line); }
+body.ext #fitBtn { box-shadow: none; border: 1px solid var(--line); }
+body.ext #status { position: static; border: 1px solid var(--line); align-self: flex-start; }
+body.ext #side { flex: 1; min-height: 0; overflow: hidden; border-right: 0; }
+body.ext .tab { overflow: auto; }
+body.ext #editor { position: absolute; z-index: 40; }
+
+/* 和 Google 地图的连接状态 */
+#gbar { font-size: 13px; color: var(--mute); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#gbar:empty { display: none; }
+#gbar b { color: var(--ink); }
+#gbar .dot { width: 8px; height: 8px; border-radius: 50%; background: #2b8a3e; flex: none; }
+#gbar .dot.off { background: #e8590c; }
+#gbar button { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 3px 9px; font-size: 13px; color: var(--ink); }
+#gbar button.pri { background: var(--acc); border-color: var(--acc); color: #fff; }
+
+/* 地点卡片（原来是地图上的弹窗） */
+#gpop { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; position: relative; }
+#gpop[hidden] { display: none; }
+#gpop .x { position: absolute; top: 6px; right: 6px; border: 0; background: none; color: var(--mute); font-size: 15px; padding: 2px 6px; }
+#gpop b { font-size: 15px; display: block; line-height: 1.3; padding-right: 22px; }
+#gpop .a { color: var(--mute); font-size: 12.5px; margin: 2px 0 8px; }
+#gpop .row { display: flex; flex-wrap: wrap; gap: 6px; }
+#gpop .row button { border: 1px solid var(--line); background: var(--bg); border-radius: 7px; padding: 5px 9px; font-size: 13px; color: var(--ink); }
+#gpop .row button.pri { background: var(--acc); color: #fff; border-color: var(--acc); }
+#gpop .glk { margin-top: 6px; font-size: 12.5px; }
+#gpop .in { color: #2b8a3e; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+
+/* Google 地图上悬停某个站点时，行程栏里对应那行也亮一下 */
+#list .stop.hl { background: color-mix(in srgb, var(--acc) 10%, transparent); }
+body.ext #layers label, body.ext #fitBtn, body.ext #gtBtn { height: 32px; }
+body.ext #gtBtn { box-shadow: none; border: 1px solid var(--line); white-space: nowrap; }
+body.ext #gtBtn.on { background: var(--acc); color: #fff; border-color: var(--acc); }
+
+/* 插入提示、附近、地点卡片、状态：浮在行程栏上面，出现和消失都不挤动下面的行程 */
+body.ext #floats { position: absolute; left: 10px; right: 10px; top: 100%; margin-top: 6px; display: flex; flex-direction: column; gap: 6px; z-index: 40; pointer-events: none; }
+body.ext #floats > * { pointer-events: auto; box-shadow: 0 6px 22px #0005; }
+body.ext #gpop { max-height: 60vh; overflow: auto; }
+
+/* 顶上只留「用 Google 车程」：搜索、附近、全览、地名都交给 Google 地图本身 */
+body.ext #sbox, body.ext #nearToggle, body.ext #fitBtn, body.ext #layers label, body.ext #near { display: none !important; }
+body.ext #mapWrap { padding: 8px 10px; gap: 6px; }
+
+
+/* 「Google 车程」放在统计那行的右边，不单独占一行 */
+.trow { display: flex; align-items: center; gap: 8px; }
+.trow #tabs { flex: 1; min-width: 0; }
+body.ext #gtBtn { flex: none; height: 24px; padding: 0 8px; font-size: 12px; border: 1px solid var(--line); box-shadow: none; border-radius: 6px; white-space: nowrap; }
+body.ext #mapWrap:not(:has(#gbar:not(:empty))) { padding: 0; border-bottom: 0; }
+body.ext #mapUi { display: none !important; }
+body.ext #top { position: relative; z-index: 35; }
