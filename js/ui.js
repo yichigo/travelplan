@@ -38,7 +38,8 @@ window.TP = window.TP || {};
         btn.onclick = (e) => { e.preventDefault(); const r = b.get ? b.get(d) : b.v; d.close(); resolve(r); };
         row.appendChild(btn);
       }
-      d.onclose = () => resolve(null);
+      // 上一个弹窗关掉的事件可能晚到：这时新弹窗已经开着，不算关
+      d.onclose = () => { if (!d.open) resolve(null); };
       d.addEventListener('cancel', () => resolve(null), { once: true });
       d.showModal();
       onOpen && onOpen(d);
@@ -1122,17 +1123,53 @@ window.TP = window.TP || {};
     }
   };
 
-  UI.syncQr = () => {
-    const S = SY(), link = S.link();
+  const pwInput = (id, ph, auto) => `<input class="in" id="${id}" type="password" autocomplete="${auto}" placeholder="${ph}" spellcheck="false">`;
+  const enterSubmits = (d, id) => {
+    const i = d.querySelector('#' + id);
+    i.focus();
+    i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); d.querySelector('.btn.pri').click(); } });
+  };
+  // 在别的设备上打开：先设一个密码，链接里只放加密后的令牌
+  UI.syncQr = async (err) => {
+    const S = SY();
+    const pw = await UI.dialog({
+      title: '在手机上打开',
+      html: `<p class="muted">设一个密码，在手机上打开链接时要输入它。</p>${pwInput('sy-pw', '至少 ' + S.MIN_PW + ' 位', 'new-password')}${err ? `<p class="err">${esc(err)}</p>` : ''}`,
+      buttons: [{ t: '取消', v: null }, { t: '生成二维码', pri: true, get: (d) => d.querySelector('#sy-pw').value }],
+      onOpen: (d) => enterSubmits(d, 'sy-pw'),
+    });
+    if (pw == null) return;
+    if (pw.length < S.MIN_PW) return UI.syncQr('密码至少 ' + S.MIN_PW + ' 位');
+    let link;
+    try { link = await S.sealLink(pw); } catch (e) { UI.toast(e.message || String(e)); return; }
     UI.dialog({
       title: '在手机上打开',
       html: `<div class="qr">${S.qrSvg(link)}</div>
-        <p class="muted">用手机相机扫一下，打开后添加到主屏幕。</p>
+        <p class="muted">用手机相机扫一下，打开后输入刚才的密码，再添加到主屏幕。</p>
         <div class="row"><button class="btn" type="button" id="sy-copy">复制链接</button></div>`,
       buttons: [{ t: '好', v: true, pri: true }],
-      onOpen: (d) => { d.querySelector('#sy-copy').onclick = async () => { await U.copyText(link); UI.toast('已复制。链接里有令牌，别外传'); }; },
+      onOpen: (d) => { d.querySelector('#sy-copy').onclick = async () => { await U.copyText(link); UI.toast('链接已复制，打开时要输入密码'); }; },
     });
   };
+  // 用加密链接打开的设备：输入密码连上同步
+  UI.syncUnlock = async (blob, err) => {
+    const pw = await UI.dialog({
+      title: '连接同步',
+      html: `<p class="muted">输入在电脑上设的密码。</p>${pwInput('sy-pw2', '密码', 'current-password')}${err ? `<p class="err">${esc(err)}</p>` : ''}`,
+      buttons: [{ t: '取消', v: null }, { t: '连接', pri: true, get: (d) => d.querySelector('#sy-pw2').value }],
+      onOpen: (d) => enterSubmits(d, 'sy-pw2'),
+    });
+    if (pw == null) return;
+    try {
+      UI.toast('正在连接…');
+      await SY().unlock(blob, pw);
+      UI.renderSync();
+      UI.toast('已连上同步，正在下载行程');
+    } catch (e) {
+      UI.syncUnlock(blob, e.message || String(e));
+    }
+  };
+  if (TP.Sync) TP.Sync.onPair = (blob) => UI.syncUnlock(blob);
 
   /* ---------- 方案菜单 ---------- */
   UI.toggleTripMenu = () => {

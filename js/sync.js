@@ -225,44 +225,73 @@ window.TP = window.TP || {};
     setState('off');
   };
 
-  /* ---------- 手机上打开：链接里带着同步设置（# 后面的部分不会发给服务器） ---------- */
-  S.appUrl = () => (/^https:$/.test(location.protocol) ? location.origin + location.pathname : S.APP_URL);
-  // 链接越短二维码越好扫：#sync=用户名/仓库/令牌
-  S.link = () => { const c = S.cfg(); return c ? S.appUrl() + '#sync=' + [c.owner, c.repo, c.token].map(encodeURIComponent).join('/') : S.appUrl(); };
-  S.ios = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  S.standalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
-  const fromHash = () => {
-    const m = /[#&]sync=([^/&]+)\/([^/&]+)\/([^/&]+)/.exec(location.hash || '');
-    if (!m) return false;
-    try {
-      const o = { o: decodeURIComponent(m[1]), r: decodeURIComponent(m[2]), t: decodeURIComponent(m[3]) };
-      if (!o.t || !o.o || !o.r) return false;
-      const c = S.cfg();
-      if (!c || c.token !== o.t || c.owner !== o.o || c.repo !== o.r) {
-        U.store.set(CFG, { owner: o.o, repo: o.r, token: o.t });
-        saveMeta({ sha: {}, at: {}, fresh: true });
-      }
-    } catch (e) { return false; }
-    // iPhone 上「添加到主屏幕」的图标和 Safari 不共用存储，只会带上 cookie：先放一天，装好的图标打开时取走
-    if (S.ios() && !S.standalone()) document.cookie = 'tpsync=' + encodeURIComponent(m[1] + '/' + m[2] + '/' + m[3]) + '; path=' + location.pathname.replace(/[^/]*$/, '') + '; max-age=86400; secure; samesite=strict';
-    history.replaceState(null, '', location.pathname + location.search);
-    return true;
+  /* ---------- 在别的设备上打开：链接里放的是加密后的令牌，要输入你设的密码才能解开 ----------
+     密码 → PBKDF2（SHA-256，60 万次）→ AES-GCM 密钥。链接是 #sync=版本+盐+IV+密文（base64url），
+     # 后面的部分不会发给网站服务器。 */
+  const ITER = 600000;
+  const te = new TextEncoder(), td = new TextDecoder();
+  const b64u = (bytes) => { let s = ''; bytes.forEach((b) => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const keyFrom = async (pw, salt, use) => {
+    const base = await crypto.subtle.importKey('raw', te.encode(String(pw).normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, [use]);
   };
-  const fromCookie = () => {
-    const m = /(?:^|;\s*)tpsync=([^;]+)/.exec(document.cookie || '');
-    if (!m || !S.standalone()) return false;
-    document.cookie = 'tpsync=; path=' + location.pathname.replace(/[^/]*$/, '') + '; max-age=0; secure; samesite=strict';
-    if (S.on()) return false;
-    const p = decodeURIComponent(m[1]).split('/');
-    if (p.length !== 3) return false;
-    U.store.set(CFG, { owner: decodeURIComponent(p[0]), repo: decodeURIComponent(p[1]), token: decodeURIComponent(p[2]) });
-    saveMeta({ sha: {}, at: {}, fresh: true });
-    return true;
+  S.appUrl = () => (/^https:$/.test(location.protocol) ? location.origin + location.pathname : S.APP_URL);
+  S.MIN_PW = 6;
+  S.sealLink = async (pw) => {
+    const c = S.cfg();
+    if (!c) throw new Error('还没连上同步');
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await keyFrom(pw, salt, 'encrypt');
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, te.encode(JSON.stringify([c.owner, c.repo, c.token]))));
+    const blob = new Uint8Array(29 + ct.length);
+    blob[0] = 1; blob.set(salt, 1); blob.set(iv, 17); blob.set(ct, 29);
+    return S.appUrl() + '#sync=' + b64u(blob);
+  };
+  // 用密码解开链接，连上同步
+  S.unlock = async (blob, pw) => {
+    let b;
+    try { b = unb64u(blob); } catch (e) { throw new Error('链接不完整，重新扫一次'); }
+    if (b[0] !== 1 || b.length < 46) throw new Error('链接不完整，重新扫一次');
+    const key = await keyFrom(pw, b.slice(1, 17), 'decrypt');
+    let plain;
+    try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(17, 29) }, key, b.slice(29)); }
+    catch (e) { throw new Error('密码不对'); }
+    const [owner, repo, token] = JSON.parse(td.decode(plain));
+    const c = S.cfg();
+    if (!c || c.token !== token || c.owner !== owner || c.repo !== repo) {
+      U.store.set(CFG, { owner, repo, token });
+      saveMeta({ sha: {}, at: {}, fresh: true });
+    }
+    clearCookie();
+    setState('busy');
+    S.soon(0);
+    return S.cfg();
   };
 
+  S.ios = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  S.standalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  const cpath = () => location.pathname.replace(/[^/]*$/, '');
+  const clearCookie = () => { if (/(?:^|;\s*)tpsync=/.test(document.cookie || '')) document.cookie = 'tpsync=; path=' + cpath() + '; max-age=0; secure; samesite=strict'; };
+  const fromHash = () => {
+    const m = /[#&]sync=([A-Za-z0-9_-]{40,})/.exec(location.hash || '');
+    history.replaceState(null, '', location.pathname + location.search);
+    if (!m) return null;
+    // iPhone 上「添加到主屏幕」的图标和 Safari 不共用存储，只会带上 cookie：加密的链接先放一天，装好的图标打开时再输一次密码
+    if (S.ios() && !S.standalone()) document.cookie = 'tpsync=' + m[1] + '; path=' + cpath() + '; max-age=86400; secure; samesite=strict';
+    return m[1];
+  };
+  const fromCookie = () => {
+    if (!S.standalone() || S.on()) return null;
+    const m = /(?:^|;\s*)tpsync=([A-Za-z0-9_-]{40,})/.exec(document.cookie || '');
+    return m ? m[1] : null;
+  };
+
+  // 有人用加密链接打开：交给界面去问密码（ui.js 设置 S.onPair）
+  S.onPair = null;
   S.init = (app) => {
     A = app;
-    const paired = fromHash() || fromCookie();
+    const pending = /[#&]sync=/.test(location.hash || '') ? fromHash() : fromCookie();
     if (S.on()) setState('busy');
     const kick = () => { if (S.on() && Date.now() - lastTry > 5000) S.sync(); };
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') kick(); });
@@ -270,7 +299,7 @@ window.TP = window.TP || {};
     window.addEventListener('online', () => S.soon(300));
     setInterval(() => { if (document.visibilityState === 'visible') kick(); }, 60000);
     if (S.on()) S.soon(0);
-    return paired;
+    if (pending && S.onPair) setTimeout(() => S.onPair(pending), 0);
   };
 
   /* ---------- 二维码 ---------- */

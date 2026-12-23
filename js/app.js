@@ -815,7 +815,7 @@ window.TP = window.TP || {};
     A.render();
     if (A.trip.stops.some(E.located)) A.fitAll();
     saveNow();
-    if (TP.Sync && TP.Sync.init(A)) UI.toast('已连上同步，正在下载行程');
+    if (TP.Sync) TP.Sync.init(A);
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
