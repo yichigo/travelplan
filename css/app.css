@@ -270,9 +270,12 @@ progress { width: 100%; }
 .sh-opts label { display: flex; gap: 5px; align-items: center; color: var(--ink); cursor: pointer; }
 .shbox .muted { margin: 2px 0 0; }
 /* 只读查看（朋友输入了分享密码）：看得到，改不了 */
-body.ro .h, body.ro #undo, body.ro #redo, body.ro #tabs [data-tab="io"], body.ro #sbox, body.ro #nearToggle, body.ro #near, body.ro #insBar,
-body.ro .ostub, body.ro .dh .ub, body.ro .dhh, body.ro .addday, body.ro #editor .eb button, body.ro #editor .eb .box { display: none !important; }
-body.ro .ty, body.ro .star, body.ro .lk, body.ro .cst, body.ro .dh .d { pointer-events: none; }
+body.ro #undo, body.ro #redo, body.ro #tabs [data-tab="io"], body.ro #sbox, body.ro #nearToggle, body.ro #near, body.ro #insBar,
+body.ro .ostub, body.ro .dh .ub, body.ro .addday, body.ro .stop .del, body.ro .leg .ins, body.ro [data-setorigin], body.ro #editor .eb button, body.ro #editor .eb .box { display: none !important; }
+body.ro #app.sheet #nearToggle, body.ro #app.sheet #sbox { display: none !important; }
+body.ro .ecx { display: none !important; } /* 空着的费用、途中停留：只有编辑时才用得到 */
+body.ro .h, body.ro .dhh { visibility: hidden; } /* 拖动把手占着位置，排版和你自己看到的一样 */
+body.ro .ty, body.ro .star, body.ro .lk, body.ro .cst, body.ro .dh .d, body.ro .leg .tag, body.ro .dep { pointer-events: none; }
 body.ro #tripName { pointer-events: none; }
 .cfs { display: grid; gap: 10px; max-height: 55vh; overflow: auto; margin-top: 8px; }
 .cf { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; }

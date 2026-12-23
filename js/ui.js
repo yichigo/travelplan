@@ -575,7 +575,7 @@ window.TP = window.TP || {};
     const p = A.plan.items[A.plan.items.indexOf(it) - 1];
     if (!p || !p.night || p.depart == null) return '';
     const set = A.trip.dayOv && A.trip.dayOv[it.day] && A.trip.dayOv[it.day].start != null;
-    return `<span class="dep${set ? ' ov' : ''}" data-day="${it.day}" title="几点从住处出发：直接输数字；清空就恢复自动">出发 ${timeBox('dep', U.fmtTod(p.depart), true)}</span> · `;
+    return `<span class="dep${set ? ' ov' : ''}" data-day="${it.day}" title="几点从住处出发：直接输数字；清空就恢复自动">出发 ${timeBox('dep', U.fmtTod(p.depart), !A.ro)}</span> · `;
   };
   /* ---------- 小菜单（类别、路段时间的来源） ---------- */
   let pm = null;
@@ -848,7 +848,7 @@ window.TP = window.TP || {};
           const tag = st === 'manual' ? (kd === 'fly' ? '航班' : kd === 'walk' ? (it.leg.g ? '步行 · Google' : '步行') : '其他') : st === 'override' ? '改过时间' : st === 'pending' ? '算路中…' : st === 'est' ? '估算' : st === 'google' ? (it.leg.detour ? 'Google · 线是示意' : 'Google') : 'OSRM';
           const dist = (st === 'manual' && it.leg.kind === 'other' && it.s.leg && it.s.leg.km == null ? '' : ' · ' + U.fmtDist(it.leg.km, units)) +
             (it.tzShift ? `<span class="tzs" title="两地时差，到达时间已经按当地时间显示"> · 时差 ${it.tzShift > 0 ? '+' : '−'}${U.fmtDur(Math.abs(it.tzShift))}</span>` : '');
-          const lon = it.s.id === A.sel, rest = it.leg.rest || 0;
+          const lon = it.s.id === A.sel && !A.ro, rest = it.leg.rest || 0;
           const restPart = rest
             ? ` · 途中停留 ${ed('rest', U.fmtDur(rest), lon, TIP_REST)}`
             : `<span class="ecx"> · 途中停留 ${ed('rest', '', lon, TIP_REST, '0m')}</span>`;
@@ -857,7 +857,7 @@ window.TP = window.TP || {};
         const s = it.s;
         const on = s.id === A.sel && !A.ro;
         if (it.origin) {
-          h.push(`<div class="stop origin${on ? ' sel' : ''}${F}" data-d="${d.i}" data-id="${s.id}" style="--c:${c}"><button type="button" class="del" data-del="${s.id}" title="去掉起点" aria-label="去掉起点">×</button><span class="h"></span><span class="pin sq nt">起</span><div><div class="nm">${ed('name', s.name, on)}${gmIcon(s)}</div><div class="mt">起点 · <button type="button" class="lnk" data-setorigin="1">换一个</button></div></div></div>`);
+          h.push(`<div class="stop origin${on ? ' sel' : ''}${F}" data-d="${d.i}" data-id="${s.id}" style="--c:${c}"><button type="button" class="del" data-del="${s.id}" title="去掉起点" aria-label="去掉起点">×</button><span class="h"></span><span class="pin sq nt">起</span><div><div class="nm">${ed('name', s.name, on)}${gmIcon(s)}</div><div class="mt">起点${A.ro ? '' : ' · <button type="button" class="lnk" data-setorigin="1">换一个</button>'}</div></div></div>`);
           continue;
         }
         h.push(`<div class="stop${on ? ' sel' : ''}${F}" data-d="${d.i}" data-id="${s.id}" style="--c:${c}"><button type="button" class="del" data-del="${s.id}" title="删除（可以撤销）" aria-label="删除">×</button><span class="h" title="拖动排序">⋮⋮</span><span class="pin${s.type === 'lodging' ? ' sq' : ''}${E.scenic(s.type) ? '' : ' nt'}">${it.lbl}</span><div><div class="nm">${ed('name', s.name, on)}${typeTag(s)}${gmIcon(s)}${starBtn(s)}</div><div class="mt">${costPart(s, on)}${timeText(it, d, on)}${extras(s)}</div>${warnHtml(it.warn)}</div></div>`);
