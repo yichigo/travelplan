@@ -264,37 +264,36 @@ progress { width: 100%; }
 /* 手机：地图铺满，行程是从下往上拉的面板（js/sheet.js） */
 #app { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
 .grab { display: none; }
-@media (max-width: 820px) {
-  html, body { overscroll-behavior: none; }
-  #app { display: block; position: fixed; inset: 0; height: auto; --sheet: 52%; }
-  #mapWrap { position: absolute; inset: 0; }
-  #side { position: absolute; left: 0; right: 0; bottom: 0; top: calc(100% - var(--sheet)); z-index: 600; border: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -1px 0 #0001, 0 -6px 24px #0002; transition: top .32s cubic-bezier(.2, .9, .25, 1); }
-  #side.drag { transition: none; }
-  #app.full #side { border-radius: 0; box-shadow: none; }
-  .grab { flex: none; height: 18px; display: flex; justify-content: center; align-items: center; touch-action: none; cursor: grab; }
-  .grab::before { content: ''; width: 38px; height: 5px; border-radius: 3px; background: #13242e2e; }
-  #top { padding-top: 0; touch-action: none; }
-  .tab { overflow-y: auto; -webkit-overflow-scrolling: touch; }
-  #list { padding-bottom: calc(80px + var(--sab)); }
-  .pad { padding-bottom: calc(60px + var(--sab)); }
-  #editor { position: absolute; z-index: 30; }
-  #mapUi { top: calc(var(--sat) + 8px); left: 8px; right: 8px; z-index: 650; transition: opacity .2s; }
-  #app.full #mapUi { opacity: 0; pointer-events: none; }
-  #app.full #mapUi > * { pointer-events: none; }
-  #app.full .leaflet-bottom, #app.full #layers, #app.full #status { visibility: hidden; }
-  #sbox { flex: 1 1 200px; max-width: none; }
-  #results { max-height: 50vh; }
-  #near { display: none; }
-  #near.open { display: flex; }
-  #nearToggle { display: inline-flex !important; }
-  #layers { right: 8px; bottom: calc(var(--sheet) + 10px); transition: bottom .32s cubic-bezier(.2, .9, .25, 1); }
-  #status { left: 8px; bottom: calc(var(--sheet) + 10px); max-width: calc(100% - 200px); transition: bottom .32s cubic-bezier(.2, .9, .25, 1); }
-  #app:has(#side.drag) #layers, #app:has(#side.drag) #status { transition: none; }
-  .leaflet-bottom { bottom: var(--sheet); }
-  .leaflet-control-zoom { display: none; }
-  #toast { bottom: calc(24px + var(--sab)); }
-  body.wide { --side: 100%; }
-}
+/* 只在网页版的窄屏上（js/sheet.js 加上 .sheet）；插件的侧边栏也窄，但不用这套 */
+html:has(#app.sheet), body:has(#app.sheet) { overscroll-behavior: none; }
+#app.sheet { display: block; position: fixed; inset: 0; height: auto; --sheet: 52%; }
+#app.sheet #mapWrap { position: absolute; inset: 0; }
+#app.sheet #side { position: absolute; left: 0; right: 0; bottom: 0; top: calc(100% - var(--sheet)); z-index: 600; border: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -1px 0 #0001, 0 -6px 24px #0002; transition: top .32s cubic-bezier(.2, .9, .25, 1); }
+#app.sheet #side.drag { transition: none; }
+#app.sheet.full #side { border-radius: 0; box-shadow: none; }
+#app.sheet .grab { flex: none; height: 18px; display: flex; justify-content: center; align-items: center; touch-action: none; cursor: grab; }
+#app.sheet .grab::before { content: ''; width: 38px; height: 5px; border-radius: 3px; background: #13242e2e; }
+#app.sheet #top { padding-top: 0; touch-action: none; }
+#app.sheet .tab { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+#app.sheet #list { padding-bottom: calc(80px + var(--sab)); }
+#app.sheet .pad { padding-bottom: calc(60px + var(--sab)); }
+#app.sheet #editor { position: absolute; z-index: 30; }
+#app.sheet #mapUi { top: calc(var(--sat) + 8px); left: 8px; right: 8px; z-index: 650; transition: opacity .2s; }
+#app.sheet.full #mapUi { opacity: 0; pointer-events: none; }
+#app.sheet.full #mapUi > * { pointer-events: none; }
+#app.sheet.full .leaflet-bottom, #app.sheet.full #layers, #app.sheet.full #status { visibility: hidden; }
+#app.sheet #sbox { flex: 1 1 200px; max-width: none; }
+#app.sheet #results { max-height: 50vh; }
+#app.sheet #near { display: none; }
+#app.sheet #near.open { display: flex; }
+#app.sheet #nearToggle { display: inline-flex !important; }
+#app.sheet #layers { right: 8px; bottom: calc(var(--sheet) + 10px); transition: bottom .32s cubic-bezier(.2, .9, .25, 1); }
+#app.sheet #status { left: 8px; bottom: calc(var(--sheet) + 10px); max-width: calc(100% - 200px); transition: bottom .32s cubic-bezier(.2, .9, .25, 1); }
+#app.sheet:has(#side.drag) #layers, #app.sheet:has(#side.drag) #status { transition: none; }
+#app.sheet .leaflet-bottom { bottom: var(--sheet); }
+#app.sheet .leaflet-control-zoom { display: none; }
+body:has(#app.sheet) #toast { bottom: calc(24px + var(--sab)); }
+body.wide:has(#app.sheet) { --side: 100%; }
 body.wide { --side: min(900px, 62vw); }
 .leaflet-top.leaflet-right { top: 62px; }
 #nearToggle { display: none; height: 44px; border-radius: 22px; box-shadow: 0 2px 10px #0003; }
