@@ -248,6 +248,7 @@ progress { width: 100%; }
 /* 同步 */
 .spill { flex: none; height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--mute); font-size: 12px; white-space: nowrap; cursor: pointer; }
 .spill[hidden] { display: none; }
+.spill.ro { color: var(--acc); border-color: color-mix(in srgb, var(--acc) 35%, transparent); }
 .spill.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
 .sline { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 2px 0 10px; }
 .sline .srepo { margin-left: auto; color: var(--mute); font-size: 12.5px; }

@@ -54,7 +54,18 @@ window.TP = window.TP || {};
       if (b) UI.setTab(b.dataset.tab);
     });
     $('tripName').addEventListener('input', (e) => A.commit((t) => { t.name = e.target.value; }, 'tripname'));
-    if (A.ro) $('tripName').readOnly = true;
+    if (A.ro) {
+      $('tripName').readOnly = true;
+      // 只读查看：标题旁边一直挂着「只读」，点它可以退出，免得以为自己的行程没了
+      const p = document.createElement('button');
+      p.type = 'button'; p.className = 'spill ro'; p.textContent = '只读 · 退出';
+      p.title = '你在看分享给你的行程，只能看不能改。点这里退出，回到这台设备自己的行程';
+      p.onclick = async () => {
+        const ok = await UI.dialog({ title: '只读查看', html: '<p>你在看分享给你的行程，只能看不能改。退出后回到这台设备自己的行程。</p>', buttons: [{ t: '取消', v: false }, { t: '退出查看', v: true, pri: true }] });
+        if (ok) A.exitView();
+      };
+      $('undo').before(p);
+    }
     $('undo').onclick = () => A.undo();
     $('redo').onclick = () => A.redo();
     $('tripBtn').onclick = (e) => { e.stopPropagation(); UI.toggleTripMenu(); };
@@ -825,6 +836,12 @@ window.TP = window.TP || {};
     if (listDrag) { listPending = true; return; }
     if (foldTrip !== A.trip.id) { foldTrip = A.trip.id; folded = new Set(U.store.get('tp.fold.' + A.trip.id, [])); }
     const list = $('list'), units = plan.settings.units, h = [];
+    if (A.ro && !A.trip.stops.length) {
+      // 只读查看、对方现在没有分享任何方案
+      list.innerHTML = `<div class="empty"><b>现在没有分享给你的行程</b>对方分享以后，这里会自动出现。<br><br><button class="btn" id="roExit2">退出查看</button></div>`;
+      $('roExit2').onclick = () => A.exitView();
+      return;
+    }
     if (!A.trip.stops.length) {
       h.push(`<div class="empty"><b>从地图开始</b>在地图上方搜地点，或者直接在地图上点一下，就能把它加进行程。<br><br><button class="btn" id="loadSample">打开示例行程</button></div>`);
     }
@@ -872,7 +889,8 @@ window.TP = window.TP || {};
     }
     const lastD = plan.days[plan.days.length - 1];
     if (plan.items.length && lastD && lastD.items.length) h.push(`<div class="ostub newday" data-newday="1"><span class="h"></span><span class="pin">+</span><div><div class="nm">新的一天</div></div></div>`);
-    h.push(`<div class="sep" id="skipSep">备选 · ${plan.skipped.length}<small>拖到上面就加进行程，拖到这里就先不去</small></div>`);
+    if (!A.ro) h.push(`<div class="sep" id="skipSep">备选 · ${plan.skipped.length}<small>拖到上面就加进行程，拖到这里就先不去</small></div>`);
+    else if (plan.skipped.length) h.push(`<div class="sep" id="skipSep">备选 · ${plan.skipped.length}</div>`);
     for (const s of plan.skipped) {
       const loc = E.located(s);
       const on = s.id === A.sel && !A.ro;
