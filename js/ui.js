@@ -54,6 +54,7 @@ window.TP = window.TP || {};
       if (b) UI.setTab(b.dataset.tab);
     });
     $('tripName').addEventListener('input', (e) => A.commit((t) => { t.name = e.target.value; }, 'tripname'));
+    if (A.ro) $('tripName').readOnly = true;
     $('undo').onclick = () => A.undo();
     $('redo').onclick = () => A.redo();
     $('tripBtn').onclick = (e) => { e.stopPropagation(); UI.toggleTripMenu(); };
@@ -330,6 +331,7 @@ window.TP = window.TP || {};
       document.execCommand('insertText', false, (e.clipboardData.getData('text') || '').replace(/\s+/g, ' ').trim());
     });
     sortable = Sortable.create(list, {
+      disabled: !!A.ro,
       // 标题、路段这些行也算「位置」（只是拖不动它们），这样能直接拖到某天第一项之前、最后一项之后
       draggable: '.stop:not(.origin), .dropz, .dh, .leg, .night, .sep, .ostub.newday', handle: '.h, .dhh', animation: 150, forceFallback: true, fallbackTolerance: 3, scroll: true, bubbleScroll: true,
       // 拖整天：拖的时候先把这天的内容收起来，只拖标题
@@ -702,8 +704,9 @@ window.TP = window.TP || {};
   // 选中/取消选中：只切换样式和可编辑状态，不重画，画面不跳
   UI.markSel = (id) => {
     document.querySelectorAll('#list .stop, #list .leg').forEach((row) => {
-      const on = (row.dataset.id || row.dataset.leg) === id;
-      row.classList.toggle('sel', on);
+      const sel = (row.dataset.id || row.dataset.leg) === id;
+      const on = sel && !A.ro; // 只读查看：能选中，不能改
+      row.classList.toggle('sel', sel);
       row.querySelectorAll('.ed').forEach((sp) => {
         if (on) { sp.setAttribute('contenteditable', 'true'); sp.spellcheck = false; }
         else sp.removeAttribute('contenteditable');
@@ -852,7 +855,7 @@ window.TP = window.TP || {};
           h.push(`<div class="leg${lon ? ' sel' : ''}${it.scenicLeg ? '' : ' nt'}${F}" data-d="${d.i}" data-leg="${it.s.id}" style="--c:${c}"><button type="button" class="ins" data-ins="${it.s.id}" title="在这两站之间插入一个地点" aria-label="在这里插入地点">+</button>${depBox(it, d)}${ed('legmin', U.fmtDur(it.leg.min), lon, '改这段的时间；清空就恢复自动')}${dist}${restPart}<button type="button" class="tag" data-lt="${it.s.id}" title="时间从哪来；点一下可以从 Google 读、改成手动">${tag}</button></div>`);
         }
         const s = it.s;
-        const on = s.id === A.sel;
+        const on = s.id === A.sel && !A.ro;
         if (it.origin) {
           h.push(`<div class="stop origin${on ? ' sel' : ''}${F}" data-d="${d.i}" data-id="${s.id}" style="--c:${c}"><button type="button" class="del" data-del="${s.id}" title="去掉起点" aria-label="去掉起点">×</button><span class="h"></span><span class="pin sq nt">起</span><div><div class="nm">${ed('name', s.name, on)}${gmIcon(s)}</div><div class="mt">起点 · <button type="button" class="lnk" data-setorigin="1">换一个</button></div></div></div>`);
           continue;
@@ -868,7 +871,7 @@ window.TP = window.TP || {};
     h.push(`<div class="sep" id="skipSep">备选 · ${plan.skipped.length}<small>拖到上面就加进行程，拖到这里就先不去</small></div>`);
     for (const s of plan.skipped) {
       const loc = E.located(s);
-      const on = s.id === A.sel;
+      const on = s.id === A.sel && !A.ro;
       h.push(`<div class="stop${on ? ' sel' : ''}" data-id="${s.id}"><button type="button" class="del" data-del="${s.id}" title="删除（可以撤销）" aria-label="删除">×</button><span class="h" title="拖动排序">⋮⋮</span><span class="pin sk">${loc ? '备' : '?'}</span><div><div class="nm">${ed('name', s.name, on)}${typeTag(s)}${loc ? gmIcon(s) : ''}</div><div class="mt">${loc ? costPart(s, on) + (s.type === 'lodging' ? '住宿' : '停留 ' + durEd(s, on)) + extras(s) : '<span class="w err">还没定位：双击打开后搜索，或在地图上点位置</span>'}</div></div></div>`);
     }
     const ae = document.activeElement;
@@ -1011,6 +1014,12 @@ window.TP = window.TP || {};
 
   /* ---------- 设置 ---------- */
   UI.renderSettings = () => {
+    if (A.ro) {
+      $('settings').innerHTML = `<h3>只读</h3><p class="muted">这是分享给你的行程，只能看，不能改。行程更新了这里会自动跟着变。</p>
+        <div class="row"><button class="btn" id="ro-exit">退出查看</button></div>`;
+      $('ro-exit').onclick = () => A.exitView();
+      return;
+    }
     const t = A.trip, st = Object.assign(E.defaults(), t.settings), u = st.units;
     const num = (km) => (km ? Math.round(U.toUnits(km, u)) : 0);
     const tzs = U.TZS.slice();
@@ -1071,19 +1080,21 @@ window.TP = window.TP || {};
     if (!box || !SY()) return;
     if (!SY().on()) {
       box.innerHTML = `<p class="muted">在电脑和手机之间同步行程，存在你自己的 GitHub 私有仓库里。</p>
-        <div class="row"><button class="btn" id="sy-pwin" hidden>输入同步密码</button><button class="btn pri" id="sy-set">设置同步</button></div>`;
+        <div class="row"><button class="btn" id="sy-pwin" hidden>输入密码</button><button class="btn pri" id="sy-set">设置同步</button></div>`;
       $('sy-set').onclick = () => UI.syncSetup();
-      SY().vault().then((v) => {
+      Promise.all([SY().vault(), TP.Share ? TP.Share.index().catch(() => null) : null]).then(([v, idx]) => {
         const b = $('sy-pwin');
-        if (!v || !b) return;
+        if ((!v && !idx) || !b) return;
         b.hidden = false; b.classList.add('pri'); $('sy-set').classList.remove('pri');
-        b.onclick = () => UI.syncUnlock(v);
+        b.onclick = () => UI.syncUnlock(v, null, false, idx);
       });
       return;
     }
     const bad = SY().state === 'err' && /令牌/.test(SY().msg);
     box.innerHTML = `<div class="sline" id="sy-line">${syncLine()}</div>
-      <div class="row">${bad ? '<button class="btn pri" id="sy-re">重新连接</button>' : ''}<button class="btn" id="sy-qr">在手机上打开</button><button class="btn" id="sy-now">立即同步</button><button class="btn" id="sy-off">断开</button></div>`;
+      <div class="row">${bad ? '<button class="btn pri" id="sy-re">重新连接</button>' : ''}<button class="btn" id="sy-qr">在手机上打开</button><button class="btn" id="sy-now">立即同步</button><button class="btn" id="sy-off">断开</button></div>
+      <h3>给朋友看</h3><div id="share" class="shbox"></div>`;
+    UI.renderShare();
     if (bad) $('sy-re').onclick = () => UI.syncSetup();
     $('sy-qr').onclick = () => UI.syncQr();
     $('sy-now').onclick = () => SY().sync();
@@ -1097,10 +1108,36 @@ window.TP = window.TP || {};
     if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#settings')) return;
     UI.renderSettings();
   };
-  setInterval(() => { const l = $('sy-line'); if (l && SY() && SY().on()) l.innerHTML = syncLine(); }, 30000);
+  setInterval(() => { const l = $('sy-line'); if (l && SY() && SY().on()) l.innerHTML = syncLine(); UI.syncPill(); }, 30000);
+  // 标题栏的小提示：只在没同步上的时候出现（离线、出错），平时什么都不显示。放在方案名同一行，不改变高度
+  const short = (t) => {
+    if (!t) return '';
+    const s = (Date.now() - t) / 1000;
+    return s < 120 ? '刚刚' : s < 3600 ? Math.floor(s / 60) + ' 分钟前' : s < 86400 ? Math.floor(s / 3600) + ' 小时前' : Math.floor(s / 86400) + ' 天前';
+  };
+  UI.syncPill = () => {
+    let p = $('syncPill');
+    if (!p) {
+      const undo = $('undo');
+      if (!undo) return;
+      p = document.createElement('button');
+      p.id = 'syncPill'; p.className = 'spill'; p.hidden = true; p.type = 'button';
+      p.onclick = () => { const b = document.querySelector('#tabs button[data-tab="settings"]'); if (b) b.click(); if (TP.Sheet && TP.Sheet.cur() === 0) TP.Sheet.to(1); };
+      undo.before(p);
+    }
+    const S = SY();
+    const st = S && S.on() ? S.state : 'off';
+    if (st !== 'offline' && st !== 'err') { p.hidden = true; return; }
+    const when = short(S.last);
+    p.classList.toggle('err', st === 'err');
+    p.textContent = st === 'err' ? '同步出错' : '离线' + (when ? ' · ' + when + '同步' : '');
+    p.title = st === 'err' ? S.msg : '没网：看到的是' + (when ? when : '上次') + '同步的版本，联网后自动同步';
+    p.hidden = false;
+  };
   if (TP.Sync) TP.Sync.onState((st, was) => {
     const l = $('sy-line');
     if (l && SY().on()) { if ((st === 'err') !== (was === 'err')) UI.renderSync(); else l.innerHTML = syncLine(); }
+    UI.syncPill();
     if (st === 'err' && was !== 'err') UI.toast(SY().msg);
   });
 
@@ -1181,25 +1218,92 @@ window.TP = window.TP || {};
     UI.toast('同步密码设好了，一两分钟后生效');
     if (thenQr) UI.syncQr();
   };
-  // 没连上的设备：输入同步密码
-  UI.syncUnlock = async (vault, err, auto) => {
+  // 没连上的设备：输入密码。同步密码 → 完整版；分享密码 → 只读查看
+  UI.syncUnlock = async (vault, err, auto, idx) => {
     const pw = await UI.dialog({
-      title: '连接同步',
-      html: `<p class="muted">输入同步密码，行程就会同步过来。</p>${pwInput('sy-pw2', '同步密码', 'current-password')}${err ? `<p class="err">${esc(err)}</p>` : ''}`,
-      buttons: [{ t: auto ? '不用了' : '取消', v: null }, { t: '连接', pri: true, get: (d) => d.querySelector('#sy-pw2').value }],
+      title: '输入密码',
+      html: `${pwInput('sy-pw2', '密码', 'current-password')}${err ? `<p class="err">${esc(err)}</p>` : ''}`,
+      buttons: [{ t: auto ? '不用了' : '取消', v: null }, { t: '打开', pri: true, get: (d) => d.querySelector('#sy-pw2').value }],
       onOpen: (d) => enterSubmits(d, 'sy-pw2'),
     });
     if (pw == null) { if (auto) SY().skipAsk(); return; }
+    UI.toast('正在打开…');
     try {
-      UI.toast('正在连接…');
-      await SY().unlock(pw, vault);
-      UI.renderSync();
-      UI.toast('已连上同步，正在下载行程');
+      if (vault) {
+        try {
+          await SY().unlock(pw, vault);
+          if (TP.Share) TP.Share.leave();
+          if (A.ro) { location.reload(); return; }
+          UI.renderSync();
+          UI.toast('已连上同步，正在下载行程');
+          return;
+        } catch (e) { if (e.message !== '密码不对' || !idx) throw e; }
+      }
+      if (idx && TP.Share) { await TP.Share.unlock(pw, idx); A.enterView(); return; }
+      throw new Error('密码不对');
     } catch (e) {
-      UI.syncUnlock(vault, e.message || String(e), auto);
+      UI.syncUnlock(vault, e.message || String(e), auto, idx);
     }
   };
-  if (TP.Sync) TP.Sync.onAsk = (v) => UI.syncUnlock(v, null, true);
+  if (TP.Sync) TP.Sync.onAsk = (v, idx) => UI.syncUnlock(v, null, true, idx);
+
+  /* 给朋友看：这个方案要不要分享、分享哪些内容；分享密码 */
+  UI.renderShare = () => {
+    const box = $('share');
+    if (!box || !TP.Share) return;
+    const t = A.trip, o = t.share || {}, url = SY().appUrl().replace(/^https:\/\//, '');
+    const ck = (id, v, txt) => `<label><input type="checkbox" id="${id}"${v ? ' checked' : ''}>${txt}</label>`;
+    box.innerHTML = `<label class="chk"><input type="checkbox" id="sh-on"${o.on ? ' checked' : ''}>「${esc(t.name || '这个方案')}」给朋友看</label>
+      <div class="sh-opts"${o.on ? '' : ' hidden'}><span>包括</span>${ck('sh-notes', o.notes !== false, '备注')}${ck('sh-cost', o.cost, '费用')}${ck('sh-booking', o.booking, '预订信息')}</div>
+      <p class="muted" id="sh-st">朋友打开 ${esc(url)}，输入分享密码就能看，改不了。</p>
+      <div class="row"><button class="btn" id="sh-pw">设分享密码</button></div>`;
+    const save = (patch) => A.commit((tr) => { tr.share = Object.assign({ on: false, notes: true, cost: false, booking: false }, tr.share || {}, patch); });
+    let has = null;
+    const stLine = () => {
+      const st = $('sh-st');
+      if (!st) return;
+      const S = TP.Share;
+      if (has === false) st.textContent = '先设一个分享密码，再告诉朋友。';
+      else if (S.state === 'err' && S.msg) st.textContent = S.msg;
+      else st.textContent = `朋友打开 ${url}，输入分享密码就能看，改不了。`;
+    };
+    TP.Share.hasPassword().then((h) => { has = h; const b = $('sh-pw'); if (b) { b.textContent = h ? '改分享密码' : '设分享密码'; b.classList.toggle('pri', !h); } stLine(); });
+    TP.Share.onState = stLine;
+    $('sh-on').onchange = async (e) => {
+      const on = e.target.checked;
+      if (on && has === false) {
+        e.target.checked = false;
+        if (!(await UI.shareSetPw())) return;
+        has = true;
+      }
+      save({ on });
+      UI.renderShare();
+    };
+    ['notes', 'cost', 'booking'].forEach((k) => { $('sh-' + k).onchange = (e) => save({ [k]: e.target.checked }); });
+    $('sh-pw').onclick = async () => { if (await UI.shareSetPw()) { has = true; UI.renderShare(); } };
+  };
+  UI.shareSetPw = async (err, val) => {
+    const pw = await UI.dialog({
+      title: '分享密码',
+      html: `<p class="muted">告诉朋友这个密码，他们打开 ${esc(SY().appUrl().replace(/^https:\/\//, ''))} 输入它，就能看你标了「给朋友看」的方案。换密码后旧密码马上失效。</p>
+        <input class="in" id="sh-pwi" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="至少 ${SY().MIN_PW} 位，别和同步密码一样" value="${esc(val || '')}">${err ? `<p class="err">${esc(err)}</p>` : ''}`,
+      buttons: [{ t: '取消', v: null }, { t: '保存', pri: true, get: (d) => d.querySelector('#sh-pwi').value }],
+      onOpen: (d) => enterSubmits(d, 'sh-pwi'),
+    });
+    if (pw == null) return false;
+    const w = SY().weak(pw);
+    if (w) return UI.shareSetPw(w, pw);
+    try {
+      UI.toast('正在保存…');
+      const v = await SY().vault();
+      if (v) { try { await SY().unlock(pw, v); return UI.shareSetPw('不能和同步密码一样', ''); } catch (e) { /* 不一样，好 */ } }
+      await TP.Share.setPassword(pw);
+    } catch (e) {
+      return UI.shareSetPw(e.status === 403 || e.status === 404 ? '令牌不能写 travelplan 仓库' : e.message || String(e), pw);
+    }
+    UI.toast('分享密码设好了');
+    return true;
+  };
 
   /* 两边改了同一处：已经先用云端的，这里列出来，想用这台设备上的就选它 */
   const CF_F = { name: '名字', notes: '备注', dur: '停留', fixed: '固定时间', fixedDate: '固定日期', type: '类型', lat: '位置', lng: '位置', addr: '地址', rating: '星标', skip: '备选', cost: '费用', nights: '住几晚', link: '链接', gmaps: 'Google 链接', booking: '预订', mode: '交通方式', min: '路上时间', km: '距离', start: '出发时间', end: '收工时间' };
@@ -1284,7 +1388,7 @@ window.TP = window.TP || {};
     if (!m.hidden) { m.hidden = true; return; }
     const trips = A.trips.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0));
     m.innerHTML = trips.map((t) => `<button data-trip="${t.id}" class="${t.id === A.trip.id ? 'cur' : ''}">${esc(t.name || '未命名')}<br><small>${t.stops.filter((x) => !x.brk).length} 站 · ${esc(t.startDate)}</small></button>`).join('') +
-      `<hr><button data-act="new">新建空白方案</button><button data-act="dup">复制当前方案（另起一版）</button><button data-act="sample">打开示例行程</button><hr><button data-act="del" style="color:var(--err)">删除当前方案…</button>`;
+      (A.ro ? `<hr><button data-act="exit">退出查看</button>` : `<hr><button data-act="new">新建空白方案</button><button data-act="dup">复制当前方案（另起一版）</button><button data-act="sample">打开示例行程</button><hr><button data-act="del" style="color:var(--err)">删除当前方案…</button>`);
     m.hidden = false;
     m.onclick = (e) => {
       const b = e.target.closest('button');
@@ -1295,6 +1399,16 @@ window.TP = window.TP || {};
       else if (b.dataset.act === 'dup') A.dupTrip();
       else if (b.dataset.act === 'sample') A.loadSample();
       else if (b.dataset.act === 'del') A.deleteTrip();
+      else if (b.dataset.act === 'exit') A.exitView();
     };
+  };
+  // 只读查看：详情页也能打开看，但改不了
+  const openEd0 = UI.openEditor;
+  UI.openEditor = (...args) => {
+    openEd0(...args);
+    if (!A.ro) return;
+    const ed = $('editor');
+    ed.classList.add('ro');
+    ed.querySelectorAll('.eb input, .eb textarea, .eb select').forEach((x) => { x.readOnly = true; if (x.tagName === 'SELECT' || x.type === 'checkbox' || x.type === 'radio' || x.type === 'time' || x.type === 'date') x.disabled = true; });
   };
 })(window.TP);

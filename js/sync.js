@@ -7,7 +7,7 @@ window.TP = window.TP || {};
   const API = 'https://api.github.com';
   const CFG = 'tp.sync.cfg', META = 'tp.sync.meta', DEAD = 'tp.sync.dead', LOCK = 'tp.sync.lock';
   const ME = Math.random().toString(36).slice(2);
-  const S = (TP.Sync = { state: 'off', msg: '', last: 0, APP_URL: 'https://yichigo.github.io/travelplan/', REPO: 'travelplan-data' });
+  const S = (TP.Sync = { state: 'off', msg: '', last: +(localStorage.getItem('tp.sync.last') || 0), APP_URL: 'https://yichigo.github.io/travelplan/', REPO: 'travelplan-data' });
   let A = null, busy = false, again = false, retryT = null, soonT = null, lastTry = 0;
   const listeners = [];
 
@@ -82,6 +82,7 @@ window.TP = window.TP || {};
     return '同步出错：' + (e && e.message ? e.message : e);
   };
   const offline = (e) => !(e instanceof HttpErr);
+  S.api = { gh: (path, opt) => gh(path, opt, S.cfg()), ok, b64 }; // 给「给朋友看」用
 
   /* ---------- 合并 ----------
      每个方案记住「上次两边一致的版本」（m.sha：GitHub 上那个文件版本；m.at：当时本机的 updated）。
@@ -233,6 +234,7 @@ window.TP = window.TP || {};
         m.sha[t.id] = await put(cfg, t.id, t, remote.get(t.id));
         m.at[t.id] = u;
         saveMeta(m);
+        if (TP.Share) TP.Share.dirty(t.id);
       } catch (e) {
         if (e.status === 409) return 'conflict';
         throw e;
@@ -248,6 +250,7 @@ window.TP = window.TP || {};
         m.sha[id] = await put(cfg, id, { id, deleted: true, updated: du }, remote.get(id));
         m.at[id] = du;
         saveMeta(m);
+        if (TP.Share) TP.Share.dirty(id);
       } catch (e) {
         if (e.status === 409) return 'conflict';
         throw e;
@@ -284,7 +287,7 @@ window.TP = window.TP || {};
         if (!res && !again) break;
       }
       if (res === 'busy') { retry(3000); if (S.state === 'busy') setState('ok'); }
-      else { S.last = Date.now(); setState('ok'); }
+      else { S.last = Date.now(); try { localStorage.setItem('tp.sync.last', String(S.last)); } catch (e) { /* 忽略 */ } setState('ok'); }
     } catch (e) {
       console.warn('同步', e);
       if (offline(e)) setState('offline', '没网，联网后自动同步');
@@ -412,6 +415,7 @@ window.TP = window.TP || {};
   S.init = (app) => {
     A = app;
     if (/[#&]sync=/.test(location.hash || '')) history.replaceState(null, '', location.pathname + location.search);
+    if (A.ro) return; // 朋友的只读查看：不同步
     if (S.on()) setState('busy');
     const kick = () => { if (S.on() && Date.now() - lastTry > 5000) S.sync(); };
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') kick(); });
@@ -419,7 +423,9 @@ window.TP = window.TP || {};
     window.addEventListener('online', () => S.soon(300));
     setInterval(() => { if (document.visibilityState === 'visible') kick(); }, 60000);
     if (S.on()) S.soon(0);
-    else if (!U.store.get('tp.sync.skip', false)) S.vault().then((v) => { if (v && !S.on() && S.onAsk) S.onAsk(v); });
+    else if (!A.ro && !U.store.get('tp.sync.skip', false)) {
+      Promise.all([S.vault(), TP.Share ? TP.Share.index().catch(() => null) : null]).then(([v, idx]) => { if ((v || idx) && !S.on() && S.onAsk) S.onAsk(v, idx); });
+    }
   };
   S.skipAsk = () => U.store.set('tp.sync.skip', true);
 

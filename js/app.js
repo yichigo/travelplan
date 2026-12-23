@@ -17,8 +17,12 @@ window.TP = window.TP || {};
   A.canUndo = () => A.undoS.length > 0;
   A.canRedo = () => A.redoS.length > 0;
 
+  // 朋友的只读查看（输入了分享密码）：行程来自分享，不能改、不保存、不同步
+  A.ro = !!(TP.Share && TP.Share.view()) && !(TP.Sync && TP.Sync.on());
+
   /* ---------- 保存 ---------- */
   const saveNow = () => {
+    if (A.ro) { U.store.set('tp.view.cur', A.trip && A.trip.id); return; }
     U.store.set(KEY, A.trips);
     U.store.set('tp.cur', A.trip && A.trip.id);
     if (TP.Sync) TP.Sync.changed();
@@ -28,7 +32,7 @@ window.TP = window.TP || {};
   window.addEventListener('pagehide', saveNow);
   // 同时开着几个行程栏（插件版每个标签页一个）：别处改了，这里跟着更新，免得互相覆盖
   window.addEventListener('storage', (e) => {
-    if (e.key !== KEY || !A.trip) return;
+    if (e.key !== KEY || !A.trip || A.ro) return;
     const list = (U.store.get(KEY, []) || []).filter((t) => t && Array.isArray(t.stops)).map(normTrip);
     if (!list.length) return;
     A.trips = list;
@@ -74,6 +78,7 @@ window.TP = window.TP || {};
 
   /* ---------- 撤销 ---------- */
   A.commit = (fn, key) => {
+    if (A.ro) return;
     const now = Date.now();
     if (!(key && key === lastKey && now - lastAt < 1500)) {
       A.undoS.push(JSON.stringify(A.trip));
@@ -87,6 +92,7 @@ window.TP = window.TP || {};
     A.render();
   };
   const restore = (json) => {
+    if (A.ro) return;
     const t = JSON.parse(json);
     t.updated = Date.now(); // 撤销也算一次修改，同步时才不会被旧版本盖回去
     const i = A.trips.findIndex((x) => x.id === t.id);
@@ -123,7 +129,9 @@ window.TP = window.TP || {};
   // 正在输入、拖动或者开着详情：先别把别处的改动换进来
   A.busyUI = () => {
     const ae = document.activeElement;
-    if (ae && ae !== document.body && ae.closest && ae.closest('#side, #dlg') && (ae.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) return true;
+    // 只算正在打字的地方（勾选框、按钮点完焦点还留着，不算）
+    const typing = ae && (ae.isContentEditable || ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range|color|file)$/i.test(ae.type)));
+    if (typing && ae.closest && ae.closest('#side, #dlg')) return true;
     if (UI.editing && UI.editing()) return true;
     return !!document.querySelector('.sortable-chosen, .sortable-drag, .dragging');
   };
@@ -561,6 +569,7 @@ window.TP = window.TP || {};
 
   const handlers = {
     onMapClick: async (ll) => {
+      if (A.ro) return;
       const p = { name: '地图上的点', lat: ll.lat, lng: ll.lng, addr: '正在识别地名…' };
       M.showTemp([ll.lat, ll.lng]);
       const pop = M.popup(ll, { title: p.name, addr: p.addr, buttons: placeButtons(p), links: placeLinks(p) });
@@ -573,6 +582,7 @@ window.TP = window.TP || {};
       A.select(id, { scroll: true, edit: dbl });
     },
     onMarkerDrag: (id, ll) => {
+      if (A.ro) { A.render(); return; }
       A.moveStopTo(id, ll);
       UI.toast('位置已更新', { t: '撤销', fn: A.undo });
     },
@@ -802,10 +812,12 @@ window.TP = window.TP || {};
     $('nearToggle').onclick = () => $('near').classList.toggle('open');
     $('insX').onclick = () => A.setInsert(A.insAt);
 
-    // 读入方案
-    A.trips = (U.store.get(KEY, []) || []).filter((t) => t && Array.isArray(t.stops)).map(normTrip);
-    let curId = U.store.get('tp.cur', null);
+    // 读入方案（只读查看时用分享来的）
+    document.body.classList.toggle('ro', A.ro);
+    A.trips = ((A.ro ? TP.Share.view().trips : U.store.get(KEY, [])) || []).filter((t) => t && Array.isArray(t.stops)).map(normTrip);
+    let curId = U.store.get(A.ro ? 'tp.view.cur' : 'tp.cur', null);
     // 第一次打开（一个方案都没有）才放示例；示例没改过就不同步
+    if (!A.trips.length && A.ro) A.trips.push(normTrip({ name: '还没有分享的行程', startDate: U.today(), stops: [] }));
     if (!A.trips.length) {
       const s = normTrip(TP.sampleTrip());
       A.trips.push(s);
@@ -816,7 +828,28 @@ window.TP = window.TP || {};
     if (A.trip.stops.some(E.located)) A.fitAll();
     saveNow();
     if (TP.Sync) TP.Sync.init(A);
+    if (A.ro) A.viewRefresh();
   };
+
+  /* ---------- 只读查看 ---------- */
+  // 输入分享密码后进来；退出就回到这台设备自己的行程
+  A.enterView = () => { location.reload(); };
+  A.exitView = () => { TP.Share.leave(); location.reload(); };
+  let viewT = null;
+  A.viewRefresh = async () => {
+    clearTimeout(viewT);
+    viewT = setTimeout(A.viewRefresh, 5 * 60000);
+    if (document.visibilityState === 'hidden') return;
+    let r = null;
+    try { r = await TP.Share.refresh(); } catch (e) { return; } // 没网：用存着的
+    if (r === 'locked') { UI.toast('分享密码换了，重新输入一下'); TP.Share.leave(); setTimeout(() => location.reload(), 1500); return; }
+    if (!Array.isArray(r)) return;
+    const curId = A.trip && A.trip.id;
+    A.trips = r.length ? r.map(normTrip) : [normTrip({ name: '还没有分享的行程', startDate: U.today(), stops: [] })];
+    A.trip = A.trips.find((t) => t.id === curId) || A.trips[0];
+    A.render();
+  };
+  document.addEventListener('visibilitychange', () => { if (A.ro && document.visibilityState === 'visible') A.viewRefresh(); });
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

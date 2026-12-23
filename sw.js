@@ -1,7 +1,7 @@
 /* 手机版离线：页面和代码联网时取最新的、顺手存一份，没网时用存的；看过的地图瓦片存下来，没信号也能看 */
 const SHELL = 'tp-shell-v1', TILES = 'tp-tiles-v1', MAX_TILES = 4000;
 const FILES = ['./', 'index.html', 'app.webmanifest', 'css/app.css', 'vendor/leaflet.css', 'vendor/leaflet.js', 'vendor/suncalc.js', 'vendor/Sortable.min.js', 'vendor/qrcode.js',
-  'js/util.js', 'js/engine.js', 'js/services.js', 'js/sync.js', 'js/io.js', 'js/sample.js', 'js/map.js', 'js/ui.js', 'js/app.js', 'js/sheet.js', 'icons/192.png', 'icons/180.png'];
+  'js/util.js', 'js/engine.js', 'js/services.js', 'js/sync.js', 'js/share.js', 'js/io.js', 'js/sample.js', 'js/map.js', 'js/ui.js', 'js/app.js', 'js/sheet.js', 'icons/192.png', 'icons/180.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));

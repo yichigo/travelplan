@@ -30,7 +30,7 @@ button { cursor: pointer; }
 /* 顶部 */
 #top { padding: 12px 14px 0; border-bottom: 1px solid var(--line); background: var(--bg); }
 .r1 { display: flex; gap: 6px; align-items: center; }
-#tripName { flex: 1; font-weight: 800; font-size: 22px; line-height: 1.15; border: 0; background: none; padding: 4px 2px; border-radius: 6px; }
+#tripName { flex: 1; min-width: 0; font-weight: 800; font-size: 22px; line-height: 1.15; border: 0; background: none; padding: 4px 2px; border-radius: 6px; }
 #tripName:hover, #tripName:focus { background: var(--panel); }
 .ib { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; min-width: 36px; height: 36px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 14px; }
 .ib:disabled { opacity: .4; cursor: default; }
@@ -246,6 +246,9 @@ dialog::backdrop { background: #0006; }
 progress { width: 100%; }
 
 /* 同步 */
+.spill { flex: none; height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--mute); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.spill[hidden] { display: none; }
+.spill.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
 .sline { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 2px 0 10px; }
 .sline .srepo { margin-left: auto; color: var(--mute); font-size: 12.5px; }
 .sdot { width: 8px; height: 8px; border-radius: 50%; background: #2b8a3e; flex: none; }
@@ -260,6 +263,17 @@ progress { width: 100%; }
 .dl .err { color: var(--err); font-size: 13px; margin: 12px 0 0; }
 .qr { width: min(240px, 70vw); margin: 4px auto 10px; }
 .qr svg { display: block; width: 100%; height: auto; }
+.shbox { display: grid; gap: 6px; }
+.chk { display: flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer; }
+.sh-opts { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 13.5px; color: var(--mute); padding-left: 24px; }
+.sh-opts[hidden] { display: none; }
+.sh-opts label { display: flex; gap: 5px; align-items: center; color: var(--ink); cursor: pointer; }
+.shbox .muted { margin: 2px 0 0; }
+/* 只读查看（朋友输入了分享密码）：看得到，改不了 */
+body.ro .h, body.ro #undo, body.ro #redo, body.ro #tabs [data-tab="io"], body.ro #sbox, body.ro #nearToggle, body.ro #near, body.ro #insBar,
+body.ro .ostub, body.ro .dh .ub, body.ro .dhh, body.ro .addday, body.ro #editor .eb button, body.ro #editor .eb .box { display: none !important; }
+body.ro .ty, body.ro .star, body.ro .lk, body.ro .cst, body.ro .dh .d { pointer-events: none; }
+body.ro #tripName { pointer-events: none; }
 .cfs { display: grid; gap: 10px; max-height: 55vh; overflow: auto; margin-top: 8px; }
 .cf { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; }
 .cf-h { font-weight: 600; font-size: 14px; }

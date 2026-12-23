@@ -88,7 +88,7 @@ window.TP = window.TP || {};
         const s = it.s, on = s.id === sel;
         const m = L.marker([s.lat, s.lng], {
           icon: icon('mk' + (s.type === 'lodging' ? ' sq' : '') + (E.scenic(s.type) ? '' : ' nt') + (on ? ' sel' : ''), c, it.lbl, 28),
-          draggable: true, keyboard: false, riseOnHover: true, zIndexOffset: on ? 2000 : it.n,
+          draggable: !(TP.App && TP.App.ro), keyboard: false, riseOnHover: true, zIndexOffset: on ? 2000 : it.n,
         });
         const tm = s.type === 'lodging' ? U.fmtT(it.start, d.i) + ' 入住' : U.fmtT(it.start, d.i) + '–' + U.fmtT(it.end, d.i);
         m.bindTooltip(`${it.origin ? '起点 · ' : it.lbl + ' '}${U.esc(s.name)}<br><span style="font-weight:400">第${d.i + 1}天 ${tm}</span>`, { direction: 'top', offset: [0, -12] });
@@ -102,7 +102,7 @@ window.TP = window.TP || {};
     }
     for (const s of plan.skipped) {
       if (!E.located(s)) continue;
-      const m = L.marker([s.lat, s.lng], { icon: icon('mk sk' + (s.id === sel ? ' sel' : ''), '#999', '备', 20), draggable: true, keyboard: false, zIndexOffset: -500 });
+      const m = L.marker([s.lat, s.lng], { icon: icon('mk sk' + (s.id === sel ? ' sel' : ''), '#999', '备', 20), draggable: !(TP.App && TP.App.ro), keyboard: false, zIndexOffset: -500 });
       m.bindTooltip('备选：' + U.esc(s.name), { direction: 'top', offset: [0, -12] });
       m.on('click', (e) => H.onMarkerClick(s.id, e));
       m.on('dragend', () => H.onMarkerDrag(s.id, m.getLatLng()));
