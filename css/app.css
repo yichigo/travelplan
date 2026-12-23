@@ -260,6 +260,13 @@ progress { width: 100%; }
 .dl .err { color: var(--err); font-size: 13px; margin: 12px 0 0; }
 .qr { width: min(240px, 70vw); margin: 4px auto 10px; }
 .qr svg { display: block; width: 100%; height: auto; }
+.cfs { display: grid; gap: 10px; max-height: 55vh; overflow: auto; margin-top: 8px; }
+.cf { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; }
+.cf-h { font-weight: 600; font-size: 14px; }
+.cf-h small { display: block; font-weight: 400; color: var(--mute); font-size: 12px; }
+.cf label { display: flex; gap: 8px; align-items: baseline; font-size: 13.5px; cursor: pointer; overflow-wrap: anywhere; }
+.cf label input { flex: none; position: relative; top: 2px; }
+.cf-w { flex: none; color: var(--mute); font-size: 12px; min-width: 4.5em; }
 .dl .url { text-align: center; font-weight: 600; font-size: 15px; margin: 0 0 6px; user-select: all; }
 
 /* 手机：地图铺满，行程是从下往上拉的面板（js/sheet.js） */

@@ -1201,6 +1201,83 @@ window.TP = window.TP || {};
   };
   if (TP.Sync) TP.Sync.onAsk = (v) => UI.syncUnlock(v, null, true);
 
+  /* 两边改了同一处：已经先用云端的，这里列出来，想用这台设备上的就选它 */
+  const CF_F = { name: '名字', notes: '备注', dur: '停留', fixed: '固定时间', fixedDate: '固定日期', type: '类型', lat: '位置', lng: '位置', addr: '地址', rating: '星标', skip: '备选', cost: '费用', nights: '住几晚', link: '链接', gmaps: 'Google 链接', booking: '预订', mode: '交通方式', min: '路上时间', km: '距离', start: '出发时间', end: '收工时间' };
+  const hhmm = (v) => `${String(Math.floor(v / 60) % 24).padStart(2, '0')}:${String(Math.round(v) % 60).padStart(2, '0')}`;
+  const cfVal = (path, v) => {
+    const k = path[path.length - 1];
+    if (v == null || v === '') return '（空）';
+    if (typeof v === 'boolean') return v ? '是' : '否';
+    if (typeof v === 'object') return '（改过）';
+    if (k === 'dur' || k === 'min') return U.fmtDur(v);
+    if (k === 'fixed' || k === 'start' || k === 'end') return hhmm(v);
+    if (k === 'type') return (TP.Engine.TYPES[v] || {}).n || v;
+    if (k === 'rating') return v ? '★' : '无';
+    const t = String(v);
+    return t.length > 60 ? t.slice(0, 58) + '…' : t;
+  };
+  const cfLabel = (t, path) => {
+    const f = (k) => CF_F[k] || k;
+    if (path[0] === 'stops') {
+      const st = t.stops.find((x) => x.id === path[1]);
+      return `${st && st.name ? st.name : '一站'} · ${f(path[path.length - 1])}`;
+    }
+    if (path[0] === 'name') return '方案名';
+    if (path[0] === 'startDate') return '出发日期';
+    if (path[0] === 'dayOv') return `第${+path[1] + 1}天 · ${f(path[path.length - 1])}`;
+    if (path[0] === 'settings') return '设置 · ' + path.slice(1).join(' ');
+    return path.join(' · ');
+  };
+  UI.syncConflicts = async (found) => {
+    for (const g of found) {
+      const t = A.trips.find((x) => x.id === g.id);
+      if (!t) continue;
+      const rows = g.conflicts.map((c, i) => {
+        if (c.kind === 'del') {
+          const nm = esc((c.item && c.item.name) || '一站');
+          const why = c.by === 'cloud' ? '别的设备删了这一站，这台设备上改过它' : '这台设备删了这一站，别的设备上改过它';
+          return `<div class="cf"><div class="cf-h">${nm}<small>${why}</small></div>
+            <label><input type="radio" name="cf${i}" value="cloud" checked>留着</label><label><input type="radio" name="cf${i}" value="local">删掉</label></div>`;
+        }
+        if (c.kind === 'order') {
+          return `<div class="cf"><div class="cf-h">站点顺序<small>两边都调过</small></div>
+            <label><input type="radio" name="cf${i}" value="cloud" checked>云端的顺序</label><label><input type="radio" name="cf${i}" value="local">这台设备的顺序</label></div>`;
+        }
+        return `<div class="cf"><div class="cf-h">${esc(cfLabel(t, c.path))}</div>
+          <label><input type="radio" name="cf${i}" value="cloud" checked><span class="cf-w">云端</span>${esc(cfVal(c.path, c.cloud))}</label>
+          <label><input type="radio" name="cf${i}" value="local"><span class="cf-w">这台设备</span>${esc(cfVal(c.path, c.local))}</label></div>`;
+      }).join('');
+      const pickd = await UI.dialog({
+        title: '两边都改过的地方',
+        html: `<p class="muted">「${esc(t.name || '')}」这几处在别的设备上也改了，现在用的是云端的。想用这台设备上的，就选它。</p><div class="cfs">${rows}</div>`,
+        buttons: [{ t: '好', pri: true, get: (d) => g.conflicts.map((c, i) => (d.querySelector(`input[name="cf${i}"]:checked`) || {}).value || 'cloud') }],
+      });
+      if (!pickd || !pickd.includes('local')) continue;
+      if (A.trip.id !== t.id) A.switchTrip(t.id);
+      A.commit((tr) => {
+        g.conflicts.forEach((c, i) => {
+          if (pickd[i] !== 'local') return;
+          if (c.kind === 'del') { tr.stops = tr.stops.filter((x) => x.id !== c.id); return; }
+          if (c.kind === 'order') {
+            const pos = new Map(c.local.map((id, k) => [id, k]));
+            const known = tr.stops.filter((x) => pos.has(x.id)).sort((a, b) => pos.get(a.id) - pos.get(b.id));
+            let k = 0;
+            tr.stops = tr.stops.map((x) => (pos.has(x.id) ? known[k++] : x));
+            return;
+          }
+          let o = tr, p = c.path;
+          if (p[0] === 'stops') { o = tr.stops.find((x) => x.id === p[1]); if (!o) return; p = p.slice(2); }
+          for (let j = 0; j < p.length - 1; j++) { if (!isPlain(o[p[j]])) o[p[j]] = {}; o = o[p[j]]; }
+          const k = p[p.length - 1];
+          if (c.local === undefined) delete o[k]; else o[k] = JSON.parse(JSON.stringify(c.local));
+        });
+      });
+      UI.toast('用了这台设备上的');
+    }
+  };
+  const isPlain = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  if (TP.Sync) TP.Sync.onConflict = (found) => UI.syncConflicts(found);
+
   /* ---------- 方案菜单 ---------- */
   UI.toggleTripMenu = () => {
     const m = $('tripMenu');

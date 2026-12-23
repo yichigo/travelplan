@@ -83,28 +83,134 @@ window.TP = window.TP || {};
   };
   const offline = (e) => !(e instanceof HttpErr);
 
-  /* ---------- 合并 ---------- */
+  /* ---------- 合并 ----------
+     每个方案记住「上次两边一致的版本」（m.sha：GitHub 上那个文件版本；m.at：当时本机的 updated）。
+     - 只有一边改过：直接用改过的那边
+     - 两边都改过：拿上次一致的版本做底，按站点、按字段三方合并，两边的改动都留下；
+       只有同一站的同一个字段两边都改了，才取后改的那边 */
+  const stable = (v) => {
+    if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
+  };
+  const same = (a, b) => stable(a) === stable(b);
+  const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  // 一个值的三方合并。两边改了同一处：先用云端的（别的设备已经在用它了），本机的值记下来让你挑
+  const quiet = (path) => path.includes('leg') && !/^(mode|min)$/.test(path[path.length - 1]); // 路段的缓存（Google 车程、路线形状）不用问
+  const pick = (b, l, r, path, cx) => {
+    if (same(l, r)) return l;
+    if (same(l, b)) return r;
+    if (same(r, b)) return l;
+    if (isObj(l) && isObj(r)) {
+      const bb = isObj(b) ? b : {}, out = {};
+      for (const k of new Set([...Object.keys(l), ...Object.keys(r), ...Object.keys(bb)])) {
+        const v = pick(bb[k], l[k], r[k], path.concat(k), cx);
+        if (v !== undefined) out[k] = v;
+      }
+      return out;
+    }
+    if (!quiet(path)) cx.conflicts.push({ kind: 'field', path, cloud: r, local: l });
+    return r;
+  };
+  // 有 id 的列表（站点、分天）：按 id 合并内容；顺序取动过顺序的那边，两边都动过就用云端的；
+  // 另一边新加的插在它原来的前一项后面
+  const mergeList = (B, L, R, cx) => {
+    B = B || []; L = L || []; R = R || [];
+    const bm = new Map(B.map((x) => [x.id, x])), lm = new Map(L.map((x) => [x.id, x])), rm = new Map(R.map((x) => [x.id, x]));
+    const keep = new Map();
+    for (const id of new Set([...lm.keys(), ...rm.keys(), ...bm.keys()])) {
+      const b = bm.get(id), l = lm.get(id), r = rm.get(id);
+      if (l && r) keep.set(id, b ? pick(b, l, r, ['stops', id], cx) : r);
+      else if (l && !r) {
+        if (!b) keep.set(id, l);
+        else if (!same(l, b)) { keep.set(id, l); if (!l.brk) cx.conflicts.push({ kind: 'del', id, by: 'cloud', item: l }); } // 云端删了、本机改过：先留着
+      } else if (r && !l) {
+        if (!b) keep.set(id, r);
+        else if (!same(r, b)) { keep.set(id, r); if (!r.brk) cx.conflicts.push({ kind: 'del', id, by: 'local', item: r }); } // 本机删了、云端改过：先留着
+      }
+    }
+    const rel = (list, other) => { const o = new Set(other.map((x) => x.id)); return list.map((x) => x.id).filter((id) => o.has(id)); };
+    const moved = (X) => rel(B, X).join() !== rel(X, B).join();
+    const lMoved = moved(L), rMoved = moved(R);
+    const [P, Q] = lMoved && !rMoved ? [L, R] : [R, L];
+    if (lMoved && rMoved && rel(L, R).join() !== rel(R, L).join()) cx.conflicts.push({ kind: 'order', local: L.map((x) => x.id) });
+    const order = P.map((x) => x.id).filter((id) => keep.has(id));
+    const placed = new Set(order);
+    Q.forEach((x, i) => {
+      if (!keep.has(x.id) || placed.has(x.id)) return;
+      let at = 0;
+      for (let j = i - 1; j >= 0; j--) { const k = order.indexOf(Q[j].id); if (k >= 0) { at = k + 1; break; } }
+      order.splice(at, 0, x.id); placed.add(x.id);
+    });
+    for (const id of keep.keys()) if (!placed.has(id)) order.push(id);
+    return order.map((id) => keep.get(id));
+  };
+  // 返回 { trip, conflicts }
+  S.merge = (B, L, R) => {
+    const cx = { conflicts: [] };
+    if (!B || B.deleted) {
+      // 不知道上次一致的版本（比如刚重新连上）：整份取后改的
+      return { trip: (L.updated || 0) >= (R.updated || 0) ? L : R, conflicts: [] };
+    }
+    const strip = (t) => Object.assign({}, t, { stops: null, updated: null });
+    const out = pick(strip(B), strip(L), strip(R), [], cx);
+    out.stops = mergeList(B.stops, L.stops, R.stops, cx);
+    out.id = L.id;
+    out.updated = Date.now();
+    return { trip: out, conflicts: cx.conflicts };
+  };
+  const getBlob = async (cfg, sha) => {
+    const r = await gh(`/repos/${cfg.owner}/${cfg.repo}/git/blobs/${sha}`, { headers: { Accept: 'application/vnd.github.raw+json' } }, cfg);
+    if (!r.ok) return null;
+    try { return JSON.parse(await r.text()); } catch (e) { return null; }
+  };
+
   const once = async (cfg) => {
     const m = meta();
     const remote = await list(cfg);
-
-    // 拉：远端有、这台设备没见过的版本
-    const got = [];
-    for (const [id, sha] of remote) if (m.sha[id] !== sha) got.push([id, sha, await getFile(cfg, id)]);
-    if (got.length && A.busyUI()) return 'busy'; // 正在改东西，等会儿再合并，免得把你手上的改动冲掉
-
     const byId = new Map(A.trips.map((t) => [t.id, t]));
-    let changed = false;
-    for (const [id, sha, R] of got) {
+    const dd = dead();
+    const localChanged = (id) => {
       const L = byId.get(id);
-      const lu = L ? (L.updated || 0) : (dead()[id] || 0);
-      const ru = R.updated || 0;
-      if (ru >= lu || (L && S.pristine(L))) {
-        if (R.deleted) { if (L) { byId.delete(id); changed = true; } setDead(id, ru); }
-        else if (R && Array.isArray(R.stops)) { byId.set(id, R); setDead(id, null); changed = true; }
-        m.at[id] = ru;
+      if (L) return (L.updated || 0) !== m.at[id];
+      return dd[id] != null && dd[id] !== m.at[id];
+    };
+
+    // 拉：远端有、和上次一致的版本不一样的
+    const todo = [];
+    for (const [id, sha] of remote) {
+      if (m.sha[id] === sha) continue;
+      const R = await getFile(cfg, id);
+      if (!R || (!R.deleted && !Array.isArray(R.stops))) continue;
+      let B = null;
+      if (localChanged(id) && m.sha[id]) B = await getBlob(cfg, m.sha[id]);
+      todo.push({ id, sha, R, B });
+    }
+    if (todo.length && A.busyUI()) return 'busy'; // 正在改东西：先不换进来，等改完再合并（两边的改动都会留下）
+
+    let changed = false;
+    const found = [];
+    for (const { id, sha, R, B } of todo) {
+      const L = byId.get(id);
+      const mine = localChanged(id) && !(L && S.pristine(L));
+      if (!mine) {
+        // 本机没改过：直接用远端的
+        if (R.deleted) { if (L) { byId.delete(id); changed = true; } setDead(id, R.updated || 0); m.at[id] = R.updated || 0; }
+        else { byId.set(id, R); setDead(id, null); changed = true; m.at[id] = R.updated || 0; }
+      } else if (R.deleted) {
+        // 远端删了、本机还在改：留着，等下传上去
+        m.at[id] = -1;
+      } else if (!L) {
+        // 本机删了、远端又改过：留远端改过的
+        byId.set(id, R); setDead(id, null); changed = true; m.at[id] = R.updated || 0;
+      } else {
+        const { trip: X, conflicts } = S.merge(B, L, R);
+        if (X === R) { byId.set(id, R); m.at[id] = R.updated || 0; }
+        else { byId.set(id, X); m.at[id] = -1; }
+        if (conflicts.length) found.push({ id, name: X.name || L.name || '', conflicts });
+        changed = true;
       }
-      m.sha[id] = sha;
+      m.sha[id] = sha; // 现在的底是远端这一版
     }
     if (changed) {
       let ids = A.trips.map((t) => t.id).filter((id) => byId.has(id));
@@ -115,8 +221,10 @@ window.TP = window.TP || {};
     }
     if (remote.size || changed) delete m.fresh;
     saveMeta(m);
+    // 两边改了同一处：已经先用云端的，告诉你本机原来是什么，让你挑
+    if (found.length && S.onConflict) setTimeout(() => S.onConflict(found), 0);
 
-    // 推：这台设备上改过、还没传上去的
+    // 推：这台设备上改过、还没传上去的（PUT 带着远端现在的版本号，期间远端又变了就 409，重来一轮）
     for (const t of A.trips.slice()) {
       if (S.pristine(t)) continue;
       const u = t.updated || 0;
@@ -126,14 +234,14 @@ window.TP = window.TP || {};
         m.at[t.id] = u;
         saveMeta(m);
       } catch (e) {
-        if (e.status === 409) { delete m.sha[t.id]; saveMeta(m); return 'conflict'; }
+        if (e.status === 409) return 'conflict';
         throw e;
       }
     }
     // 删掉的方案留一个标记，别的设备看到就跟着删
-    const dd = dead();
-    for (const id of Object.keys(dd)) {
-      const du = dd[id];
+    const d2 = dead();
+    for (const id of Object.keys(d2)) {
+      const du = d2[id];
       if (A.trips.some((t) => t.id === id)) { setDead(id, null); continue; }
       if (!remote.has(id) || m.at[id] === du) continue;
       try {
@@ -141,7 +249,7 @@ window.TP = window.TP || {};
         m.at[id] = du;
         saveMeta(m);
       } catch (e) {
-        if (e.status === 409) { delete m.sha[id]; saveMeta(m); return 'conflict'; }
+        if (e.status === 409) return 'conflict';
         throw e;
       }
     }
@@ -300,6 +408,7 @@ window.TP = window.TP || {};
 
   // 没连上的设备打开时：网站上有同步密码，就问一次（取消了这台设备就不再主动问）
   S.onAsk = null;
+  S.onConflict = null;
   S.init = (app) => {
     A = app;
     if (/[#&]sync=/.test(location.hash || '')) history.replaceState(null, '', location.pathname + location.search);
