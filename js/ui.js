@@ -208,7 +208,11 @@ window.TP = window.TP || {};
     let hov = null;
     const hoverFn = (k) => (k[0] === 'D' ? (d, on) => TP.MapView.hoverDay(on ? +d : null) : k[0] === 'L' ? TP.MapView.hoverLeg : TP.MapView.hover);
     const hoverOff = () => { if (hov) hoverFn(hov)(hov.slice(1), false); };
+    // 手机上点一下也会触发 mouseover，而且不会再有 mouseleave：不当成悬停，免得其他天一直是暗的
+    let lastPtr = 'mouse';
+    list.addEventListener('pointerdown', (e) => { lastPtr = e.pointerType; }, true);
     list.addEventListener('mouseover', (e) => {
+      if (lastPtr === 'touch') return;
       const r = e.target.closest('.stop,.leg,.dh');
       const key = !r ? null : r.classList.contains('dh') ? 'D' + r.dataset.day : r.classList.contains('leg') ? 'L' + r.dataset.leg : 'S' + r.dataset.id;
       if (key === hov) return;

@@ -71,10 +71,11 @@ window.TP = window.TP || {};
       for (const it of d.items) {
         if (!it.leg || !it.leg.geom || it.leg.geom.length < 2 || !!it.scenicLeg !== pass) continue;
         const st = it.leg.state;
-        const dash = st === 'manual' ? '10 9' : st === 'est' || st === 'pending' ? '2 9' : null;
+        // 和插件版一样：手动的长虚线；估算、算路中、Google 只给了时间（线是示意）的点线
+        const dash = st === 'manual' ? '10 9' : st === 'est' || st === 'pending' || it.leg.detour ? '2 9' : null;
         const cs = L.polyline(it.leg.geom, { color: '#fff', weight: 5.5, opacity: 0.7, interactive: false }).addTo(routeL);
         const pl = L.polyline(it.leg.geom, { color: it.scenicLeg ? c : '#48484a', weight: 3, opacity: 0.95, dashArray: dash }).addTo(routeL);
-        pl.bindTooltip(`${U.fmtDur(it.leg.min)} · ${U.fmtDist(it.leg.km, units)}${st === 'pending' ? ' · 算路中' : st === 'est' ? ' · 估算' : st === 'manual' ? ' · 手动' : ''}`, { sticky: true });
+        pl.bindTooltip(`${U.fmtDur(it.leg.min)} · ${U.fmtDist(it.leg.km, units)}${st === 'pending' ? ' · 算路中' : st === 'est' ? ' · 估算' : st === 'manual' ? (it.leg.g ? ' · Google 步行' : ' · 手动') : st === 'google' ? ' · Google' + (it.leg.detour ? '（线是示意）' : '') : ''}`, { sticky: true });
         pl.on('click', (e) => { L.DomEvent.stop(e); H.onLegClick(it.s.id, e); });
         legLines.set(it.s.id, pl);
         pl._case = cs;
