@@ -260,6 +260,7 @@ progress { width: 100%; }
 .dl .err { color: var(--err); font-size: 13px; margin: 12px 0 0; }
 .qr { width: min(240px, 70vw); margin: 4px auto 10px; }
 .qr svg { display: block; width: 100%; height: auto; }
+.dl .url { text-align: center; font-weight: 600; font-size: 15px; margin: 0 0 6px; user-select: all; }
 
 /* 手机：地图铺满，行程是从下往上拉的面板（js/sheet.js） */
 #app { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }

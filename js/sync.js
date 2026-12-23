@@ -220,42 +220,72 @@ window.TP = window.TP || {};
   };
   S.disconnect = () => {
     try { localStorage.removeItem(CFG); } catch (e) { /* 忽略 */ }
+    U.store.set('tp.sync.skip', true);
     saveMeta({ sha: {}, at: {} });
     try { localStorage.removeItem(DEAD); } catch (e) { /* 忽略 */ }
     setState('off');
   };
 
-  /* ---------- 在别的设备上打开：链接里放的是加密后的令牌，要输入你设的密码才能解开 ----------
-     密码 → PBKDF2（SHA-256，60 万次）→ AES-GCM 密钥。链接是 #sync=版本+盐+IV+密文（base64url），
-     # 后面的部分不会发给网站服务器。 */
-  const ITER = 600000;
+  /* ---------- 同步密码：固定网址 + 密码就能连上 ----------
+     加密后的令牌放在网站上（公开仓库 travelplan 的 sync.json），没有密码解不开：
+     密码 → PBKDF2（SHA-256，100 万次）→ AES-GCM 密钥。新设备打开网址、输入密码，取回令牌连上同步。 */
+  const ITER = 1000000;
+  S.CODE_REPO = 'travelplan';
+  S.MIN_PW = 8;
   const te = new TextEncoder(), td = new TextDecoder();
   const b64u = (bytes) => { let s = ''; bytes.forEach((b) => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
-  const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-  const keyFrom = async (pw, salt, use) => {
+  const unb64u = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const keyFrom = async (pw, salt, iter, use) => {
     const base = await crypto.subtle.importKey('raw', te.encode(String(pw).normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
-    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, [use]);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, [use]);
   };
-  S.appUrl = () => (/^https:$/.test(location.protocol) ? location.origin + location.pathname : S.APP_URL);
-  S.MIN_PW = 6;
-  S.sealLink = async (pw) => {
+  S.appUrl = () => (/^https:$/.test(location.protocol) && !/^chrome-extension:/.test(location.href) ? location.origin + location.pathname.replace(/[^/]*$/, '') : S.APP_URL);
+  // 网站上的 sync.json（插件里从 GitHub Pages 取，网页版取同一个网站上的）
+  const vaultUrl = () => (/^https?:$/.test(location.protocol) ? 'sync.json' : S.APP_URL + 'sync.json');
+  S.vault = async () => {
+    try {
+      const r = await fetch(vaultUrl(), { cache: 'no-store' });
+      if (!r.ok) return null;
+      const v = await r.json();
+      return v && v.ct && v.iv && v.salt ? v : null;
+    } catch (e) { return null; }
+  };
+  S.weak = (pw) => {
+    if (String(pw).length < S.MIN_PW) return `至少 ${S.MIN_PW} 位`;
+    if (/^\d+$/.test(pw)) return '别用纯数字，加上字母';
+    if (/^(.)\1+$/.test(pw)) return '太简单了';
+    return '';
+  };
+  // 设同步密码：把加密后的令牌写到 travelplan 仓库（令牌要有这个仓库的写权限）
+  S.setPassword = async (pw) => {
     const c = S.cfg();
     if (!c) throw new Error('还没连上同步');
+    const w = S.weak(pw);
+    if (w) throw new Error(w);
     const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-    const key = await keyFrom(pw, salt, 'encrypt');
+    const key = await keyFrom(pw, salt, ITER, 'encrypt');
     const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, te.encode(JSON.stringify([c.owner, c.repo, c.token]))));
-    const blob = new Uint8Array(29 + ct.length);
-    blob[0] = 1; blob.set(salt, 1); blob.set(iv, 17); blob.set(ct, 29);
-    return S.appUrl() + '#sync=' + b64u(blob);
+    const vault = { v: 2, kdf: 'PBKDF2-SHA256', iter: ITER, salt: b64u(salt), iv: b64u(iv), ct: b64u(ct) };
+    const path = `/repos/${c.owner}/${S.CODE_REPO}/contents/sync.json`;
+    const cur = await gh(path, null, c);
+    if (cur.status === 401) throw new Error('令牌无效或已过期，重新连接一下');
+    if (cur.status === 403 || (cur.status === 404 && !(await gh(`/repos/${c.owner}/${S.CODE_REPO}`, null, c)).ok)) throw new Error('noaccess');
+    const sha = cur.ok ? (await cur.json()).sha : undefined;
+    const body = { message: '同步密码', content: b64(JSON.stringify(vault, null, 1) + '\n') };
+    if (sha) body.sha = sha;
+    const r = await gh(path, { method: 'PUT', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }, c);
+    if (r.status === 403 || r.status === 404) throw new Error('noaccess');
+    await ok(r);
+    try { localStorage.setItem('tp.sync.pwset', String(Date.now())); } catch (e) { /* 忽略 */ }
+    return true;
   };
-  // 用密码解开链接，连上同步
-  S.unlock = async (blob, pw) => {
-    let b;
-    try { b = unb64u(blob); } catch (e) { throw new Error('链接不完整，重新扫一次'); }
-    if (b[0] !== 1 || b.length < 46) throw new Error('链接不完整，重新扫一次');
-    const key = await keyFrom(pw, b.slice(1, 17), 'decrypt');
+  // 新设备：输入同步密码，连上
+  S.unlock = async (pw, vault) => {
+    vault = vault || (await S.vault());
+    if (!vault) throw new Error('还没设同步密码。先在已经连上的设备上设一个');
+    const key = await keyFrom(pw, unb64u(vault.salt), vault.iter || ITER, 'decrypt');
     let plain;
-    try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(17, 29) }, key, b.slice(29)); }
+    try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64u(vault.iv) }, key, unb64u(vault.ct)); }
     catch (e) { throw new Error('密码不对'); }
     const [owner, repo, token] = JSON.parse(td.decode(plain));
     const c = S.cfg();
@@ -263,35 +293,16 @@ window.TP = window.TP || {};
       U.store.set(CFG, { owner, repo, token });
       saveMeta({ sha: {}, at: {}, fresh: true });
     }
-    clearCookie();
     setState('busy');
     S.soon(0);
     return S.cfg();
   };
 
-  S.ios = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  S.standalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
-  const cpath = () => location.pathname.replace(/[^/]*$/, '');
-  const clearCookie = () => { if (/(?:^|;\s*)tpsync=/.test(document.cookie || '')) document.cookie = 'tpsync=; path=' + cpath() + '; max-age=0; secure; samesite=strict'; };
-  const fromHash = () => {
-    const m = /[#&]sync=([A-Za-z0-9_-]{40,})/.exec(location.hash || '');
-    history.replaceState(null, '', location.pathname + location.search);
-    if (!m) return null;
-    // iPhone 上「添加到主屏幕」的图标和 Safari 不共用存储，只会带上 cookie：加密的链接先放一天，装好的图标打开时再输一次密码
-    if (S.ios() && !S.standalone()) document.cookie = 'tpsync=' + m[1] + '; path=' + cpath() + '; max-age=86400; secure; samesite=strict';
-    return m[1];
-  };
-  const fromCookie = () => {
-    if (!S.standalone() || S.on()) return null;
-    const m = /(?:^|;\s*)tpsync=([A-Za-z0-9_-]{40,})/.exec(document.cookie || '');
-    return m ? m[1] : null;
-  };
-
-  // 有人用加密链接打开：交给界面去问密码（ui.js 设置 S.onPair）
-  S.onPair = null;
+  // 没连上的设备打开时：网站上有同步密码，就问一次（取消了这台设备就不再主动问）
+  S.onAsk = null;
   S.init = (app) => {
     A = app;
-    const pending = /[#&]sync=/.test(location.hash || '') ? fromHash() : fromCookie();
+    if (/[#&]sync=/.test(location.hash || '')) history.replaceState(null, '', location.pathname + location.search);
     if (S.on()) setState('busy');
     const kick = () => { if (S.on() && Date.now() - lastTry > 5000) S.sync(); };
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') kick(); });
@@ -299,8 +310,9 @@ window.TP = window.TP || {};
     window.addEventListener('online', () => S.soon(300));
     setInterval(() => { if (document.visibilityState === 'visible') kick(); }, 60000);
     if (S.on()) S.soon(0);
-    if (pending && S.onPair) setTimeout(() => S.onPair(pending), 0);
+    else if (!U.store.get('tp.sync.skip', false)) S.vault().then((v) => { if (v && !S.on() && S.onAsk) S.onAsk(v); });
   };
+  S.skipAsk = () => U.store.set('tp.sync.skip', true);
 
   /* ---------- 二维码 ---------- */
   S.qrSvg = (text) => {

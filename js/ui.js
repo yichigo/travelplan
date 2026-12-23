@@ -1071,8 +1071,14 @@ window.TP = window.TP || {};
     if (!box || !SY()) return;
     if (!SY().on()) {
       box.innerHTML = `<p class="muted">在电脑和手机之间同步行程，存在你自己的 GitHub 私有仓库里。</p>
-        <div class="row"><button class="btn pri" id="sy-set">设置同步</button></div>`;
+        <div class="row"><button class="btn" id="sy-pwin" hidden>输入同步密码</button><button class="btn pri" id="sy-set">设置同步</button></div>`;
       $('sy-set').onclick = () => UI.syncSetup();
+      SY().vault().then((v) => {
+        const b = $('sy-pwin');
+        if (!v || !b) return;
+        b.hidden = false; b.classList.add('pri'); $('sy-set').classList.remove('pri');
+        b.onclick = () => UI.syncUnlock(v);
+      });
       return;
     }
     const bad = SY().state === 'err' && /令牌/.test(SY().msg);
@@ -1106,7 +1112,7 @@ window.TP = window.TP || {};
       title: '设置同步',
       html: `<ol class="steps">
         <li><a href="${repoUrl}" target="_blank" rel="noopener">建一个私有仓库</a><small>名字和「私有」都填好了，直接点 Create repository</small></li>
-        <li><a href="${tokUrl}" target="_blank" rel="noopener">建一个令牌</a><small>Repository access 选 Only select repositories → ${S.REPO}，点 Generate token，复制</small></li>
+        <li><a href="${tokUrl}" target="_blank" rel="noopener">建一个令牌</a><small>Repository access 选 Only select repositories → 勾上 ${S.REPO} 和 ${S.CODE_REPO}，点 Generate token，复制</small></li>
         <li>粘贴令牌<input class="in" id="sy-tok" autocomplete="off" spellcheck="false" placeholder="github_pat_…" value="${esc(tok || '')}"></li>
       </ol>${err ? `<p class="err">${esc(err)}</p>` : ''}`,
       buttons: [{ t: '取消', v: null }, { t: '连接', pri: true, get: (d) => d.querySelector('#sy-tok').value }],
@@ -1129,47 +1135,71 @@ window.TP = window.TP || {};
     i.focus();
     i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); d.querySelector('.btn.pri').click(); } });
   };
-  // 在别的设备上打开：先设一个密码，链接里只放加密后的令牌
-  UI.syncQr = async (err) => {
+  // 在手机上打开：固定网址，打开后输入同步密码
+  UI.syncQr = async () => {
+    const S = SY();
+    const v = await S.vault();
+    if (!v) return UI.syncSetPw(null, null, true);
+    const url = S.appUrl();
+    const again = await UI.dialog({
+      title: '在手机上打开',
+      html: `<div class="qr">${S.qrSvg(url)}</div>
+        <p class="url">${esc(url.replace(/^https:\/\//, ''))}</p>
+        <p class="muted">打开后输入同步密码就连上了，再添加到主屏幕。</p>`,
+      buttons: [{ t: '改同步密码', v: 'pw' }, { t: '好', v: null, pri: true }],
+    });
+    if (again === 'pw') UI.syncSetPw();
+  };
+  // 设 / 改同步密码
+  UI.syncSetPw = async (err, val, thenQr) => {
     const S = SY();
     const pw = await UI.dialog({
-      title: '在手机上打开',
-      html: `<p class="muted">设一个密码，在手机上打开链接时要输入它。</p>${pwInput('sy-pw', '至少 ' + S.MIN_PW + ' 位', 'new-password')}${err ? `<p class="err">${esc(err)}</p>` : ''}`,
-      buttons: [{ t: '取消', v: null }, { t: '生成二维码', pri: true, get: (d) => d.querySelector('#sy-pw').value }],
+      title: '设同步密码',
+      html: `<p class="muted">以后任何设备打开 ${esc(S.appUrl().replace(/^https:\/\//, ''))}，输入这个密码就能连上同步。</p>
+        <input class="in" id="sy-pw" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="至少 ${S.MIN_PW} 位，别用纯数字" value="${esc(val || '')}">${err ? `<p class="err">${esc(err)}</p>` : ''}`,
+      buttons: [{ t: '取消', v: null }, { t: '保存', pri: true, get: (d) => d.querySelector('#sy-pw').value }],
       onOpen: (d) => enterSubmits(d, 'sy-pw'),
     });
     if (pw == null) return;
-    if (pw.length < S.MIN_PW) return UI.syncQr('密码至少 ' + S.MIN_PW + ' 位');
-    let link;
-    try { link = await S.sealLink(pw); } catch (e) { UI.toast(e.message || String(e)); return; }
-    UI.dialog({
-      title: '在手机上打开',
-      html: `<div class="qr">${S.qrSvg(link)}</div>
-        <p class="muted">用手机相机扫一下，打开后输入刚才的密码，再添加到主屏幕。</p>
-        <div class="row"><button class="btn" type="button" id="sy-copy">复制链接</button></div>`,
-      buttons: [{ t: '好', v: true, pri: true }],
-      onOpen: (d) => { d.querySelector('#sy-copy').onclick = async () => { await U.copyText(link); UI.toast('链接已复制，打开时要输入密码'); }; },
-    });
+    const w = S.weak(pw);
+    if (w) return UI.syncSetPw(w, pw, thenQr);
+    try {
+      UI.toast('正在保存…');
+      await S.setPassword(pw);
+    } catch (e) {
+      if (e.message === 'noaccess') {
+        await UI.dialog({
+          title: '令牌还差一个权限',
+          html: `<p>同步密码要存到 <b>${esc(S.CODE_REPO)}</b> 仓库，令牌现在只能写 ${esc(S.cfg().repo)}。</p>
+            <ol class="steps"><li><a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">打开令牌列表</a>，点 TravelPlan<small>Repository access 里再勾上 ${esc(S.CODE_REPO)}，点 Update</small></li><li>回来再点一次保存</li></ol>`,
+          buttons: [{ t: '好', v: true, pri: true }],
+        });
+        return UI.syncSetPw(null, pw, thenQr);
+      }
+      return UI.syncSetPw(e.message || String(e), pw, thenQr);
+    }
+    UI.toast('同步密码设好了，一两分钟后生效');
+    if (thenQr) UI.syncQr();
   };
-  // 用加密链接打开的设备：输入密码连上同步
-  UI.syncUnlock = async (blob, err) => {
+  // 没连上的设备：输入同步密码
+  UI.syncUnlock = async (vault, err, auto) => {
     const pw = await UI.dialog({
       title: '连接同步',
-      html: `<p class="muted">输入在电脑上设的密码。</p>${pwInput('sy-pw2', '密码', 'current-password')}${err ? `<p class="err">${esc(err)}</p>` : ''}`,
-      buttons: [{ t: '取消', v: null }, { t: '连接', pri: true, get: (d) => d.querySelector('#sy-pw2').value }],
+      html: `<p class="muted">输入同步密码，行程就会同步过来。</p>${pwInput('sy-pw2', '同步密码', 'current-password')}${err ? `<p class="err">${esc(err)}</p>` : ''}`,
+      buttons: [{ t: auto ? '不用了' : '取消', v: null }, { t: '连接', pri: true, get: (d) => d.querySelector('#sy-pw2').value }],
       onOpen: (d) => enterSubmits(d, 'sy-pw2'),
     });
-    if (pw == null) return;
+    if (pw == null) { if (auto) SY().skipAsk(); return; }
     try {
       UI.toast('正在连接…');
-      await SY().unlock(blob, pw);
+      await SY().unlock(pw, vault);
       UI.renderSync();
       UI.toast('已连上同步，正在下载行程');
     } catch (e) {
-      UI.syncUnlock(blob, e.message || String(e));
+      UI.syncUnlock(vault, e.message || String(e), auto);
     }
   };
-  if (TP.Sync) TP.Sync.onPair = (blob) => UI.syncUnlock(blob);
+  if (TP.Sync) TP.Sync.onAsk = (v) => UI.syncUnlock(v, null, true);
 
   /* ---------- 方案菜单 ---------- */
   UI.toggleTripMenu = () => {
