@@ -834,7 +834,8 @@ window.TP = window.TP || {};
   /* ---------- 只读查看 ---------- */
   // 输入分享密码后进来；退出就回到这台设备自己的行程
   A.enterView = () => { location.reload(); };
-  A.exitView = () => { TP.Share.leave(); location.reload(); };
+  // 退出后马上问一次密码（输同步密码就回到你自己的完整版）
+  A.exitView = () => { TP.Share.leave(); U.store.set('tp.sync.skip', false); location.reload(); };
   let viewT = null;
   A.viewRefresh = async () => {
     clearTimeout(viewT);
