@@ -235,7 +235,12 @@ window.TP = window.TP || {};
       hoverOff();
       hov = null;
     });
-    /* 改地名时，下面浮出 Google 地图的搜索提示：选一个就把这一站换成那个地点（名字、位置、链接） */
+    /* 改地名时，下面浮出搜索提示：选一个就把这一站换成那个地点（名字、位置、链接）。
+       插件里用 Google 地图的提示；手机和网页版没有 Google，用 OpenStreetMap 的搜索 */
+    const suggest = async (q, near) => {
+      if (TP.MapView.suggest) return TP.MapView.suggest(q, near);
+      try { return (await TP.Geo.search(q, near)).slice(0, 6); } catch (e) { return []; }
+    };
     let sg = null; // { el, sp, id, items, hi, timer, q }
     const sgBox = () => { let b = $('sugg'); if (!b) { b = document.createElement('div'); b.id = 'sugg'; b.className = 'sugg'; b.hidden = true; document.body.appendChild(b); } return b; };
     const sgClose = () => { if (!sg) return; clearTimeout(sg.timer); sgBox().hidden = true; sg = null; };
@@ -261,16 +266,17 @@ window.TP = window.TP || {};
       A.relocate(id, { name: p.name, lat: p.lat, lng: p.lng, addr: p.addr, gmaps: TP.MapView.placeUrl ? TP.MapView.placeUrl(p) : '' });
     };
     sgBox().addEventListener('mousedown', (e) => { const b = e.target.closest('[data-sg]'); if (!b) return; e.preventDefault(); sgPick(+b.dataset.sg); });
+    sgBox().addEventListener('touchstart', (e) => { const b = e.target.closest('[data-sg]'); if (!b) return; e.preventDefault(); sgPick(+b.dataset.sg); }, { passive: false });
     list.addEventListener('input', (e) => {
       const sp = e.target.closest && e.target.closest('.ed');
-      if (!sp || sp.dataset.f !== 'name' || !TP.MapView.suggest) return;
+      if (!sp || sp.dataset.f !== 'name' || A.ro) return;
       const id = rowId(sp), q = sp.textContent.trim();
       if (!sg || sg.sp !== sp) { sgClose(); sg = { sp, id, items: [], hi: -1, timer: 0, q: '' }; }
       clearTimeout(sg.timer);
       if (q.length < 2) { sg.items = []; sgShow(); return; }
       sg.timer = setTimeout(async () => {
         const s0 = A.stop(id), my = sg;
-        const items = await TP.MapView.suggest(q, s0 && E.located(s0) ? { lat: s0.lat, lng: s0.lng } : null);
+        const items = await suggest(q, s0 && E.located(s0) ? { lat: s0.lat, lng: s0.lng } : null);
         if (sg !== my || sp.textContent.trim() !== q) return;
         sg.items = items; sg.hi = -1; sg.q = q;
         sgShow();
