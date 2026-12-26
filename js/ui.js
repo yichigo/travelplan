@@ -239,7 +239,7 @@ window.TP = window.TP || {};
        插件里用 Google 地图的提示；手机和网页版没有 Google，用 OpenStreetMap 的搜索 */
     const suggest = async (q, near) => {
       if (TP.MapView.suggest) return TP.MapView.suggest(q, near);
-      try { return (await TP.Geo.search(q, near)).slice(0, 6); } catch (e) { return []; }
+      try { return (await TP.Geo.search(q, near)).slice(0, 8); } catch (e) { return []; }
     };
     let sg = null; // { el, sp, id, items, hi, timer, q }
     const sgBox = () => { let b = $('sugg'); if (!b) { b = document.createElement('div'); b.id = 'sugg'; b.className = 'sugg'; b.hidden = true; document.body.appendChild(b); } return b; };
@@ -266,7 +266,7 @@ window.TP = window.TP || {};
       A.relocate(id, { name: p.name, lat: p.lat, lng: p.lng, addr: p.addr, gmaps: TP.MapView.placeUrl ? TP.MapView.placeUrl(p) : '' });
     };
     sgBox().addEventListener('mousedown', (e) => { const b = e.target.closest('[data-sg]'); if (!b) return; e.preventDefault(); sgPick(+b.dataset.sg); });
-    sgBox().addEventListener('touchstart', (e) => { const b = e.target.closest('[data-sg]'); if (!b) return; e.preventDefault(); sgPick(+b.dataset.sg); }, { passive: false });
+    // 手机上：手指按下不选，能上下拉；轻点（没拖动）才选，浏览器这时补发的 mousedown 会走上面那一行
     list.addEventListener('input', (e) => {
       const sp = e.target.closest && e.target.closest('.ed');
       if (!sp || sp.dataset.f !== 'name' || A.ro) return;

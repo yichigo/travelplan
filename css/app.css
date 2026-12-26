@@ -358,6 +358,7 @@ button.ty:hover, button.tag:hover { color: var(--ink); border-color: var(--mute)
 .qk button { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 6px; padding: 2px 8px; font-size: 12.5px; cursor: pointer; }
 .qk button:hover { border-color: var(--acc); }
 .pmenu { position: fixed; z-index: 3000; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 5px; box-shadow: 0 6px 22px #0004; min-width: 170px; max-width: 280px; font-size: 13.5px; }
+.sugg { max-height: min(42vh, 330px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .sugg { position: fixed; z-index: 3000; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 5px; box-shadow: 0 6px 22px #0004; min-width: 220px; max-width: 320px; font-size: 13.5px; }
 .sugg[hidden] { display: none; }
 .sugg > button { display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left; border: 0; background: none; color: inherit; padding: 6px 9px; border-radius: 6px; cursor: pointer; font: inherit; }
