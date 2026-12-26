@@ -678,6 +678,15 @@ window.TP = window.TP || {};
     });
     [['drive', '开车'], ['walk', '步行'], ['fly', '航班'], ['manual', '其他']].forEach(([m, t]) => items.push({ t, chip: true, on: cur === m || (m === 'manual' && cur === 'other'), fn: () => setMode(m) }));
     if ((cur === 'drive' || cur === 'walk') && TP.MapView.googleTimes) items.push({ t: it.leg.state === 'google' || it.leg.g ? '重新从 Google 读' : '从 Google 读', fn: () => TP.MapView.googleTimes([id]) });
+    // 手机和网页版读不了 Google（只有电脑上的插件能读）：打开 Google 地图看这一段，看完可以把时间改成 Google 的
+    if ((cur === 'drive' || cur === 'walk') && !TP.MapView.googleTimes) {
+      const its = A.plan.items, from = it.legFrom || (its[its.indexOf(it) - 1] || {}).s;
+      if (from && E.located(from) && E.located(s)) {
+        const f = (p) => p.lat.toFixed(6) + ',' + p.lng.toFixed(6);
+        const url = `https://www.google.com/maps/dir/?api=1&origin=${f(from)}&destination=${f(s)}&travelmode=${cur === 'walk' ? 'walking' : 'driving'}`;
+        items.push({ t: '在 Google 地图里看这段', fn: () => { window.open(url, '_blank', 'noopener'); UI.toast('看完回来，点这段的时间就能改成 Google 的'); } });
+      }
+    }
     if ((cur === 'drive' || cur === 'walk') && L.min != null) items.push({ t: '不用改过的时间，恢复自动', fn: () => upLeg((l) => { l.min = null; }) });
     UI.pmenu(el, items, 'lt' + id);
   };
